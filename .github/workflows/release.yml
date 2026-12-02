@@ -62,7 +62,7 @@ jobs:
       - name: Validate and lint ADR graph (docdag)
         run: |
           set -euo pipefail
-          go install github.com/Kaikei-e/DocDag/cmd/docdag@v0.5.0
+          go install github.com/Kaikei-e/DocDag/cmd/docdag@v0.9.0
           docdag validate
           docdag lint --strict
 
