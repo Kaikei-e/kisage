@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/Kaikei-e/LKAL/schema"
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/observation"
 	"github.com/Kaikei-e/kisage/ownership"
@@ -54,6 +55,7 @@ type ReconcileRequest struct {
 	BatchID     string
 	Declaration *projection.Declaration
 	Scope       scope.Scope
+	Schema      *schema.Schema
 	Provider    provider.Provider
 	StoreRepo   StoreRepository
 	Locks       provider.LockManager
@@ -115,6 +117,7 @@ func ExecuteReconcile(req ReconcileRequest) (*ReconcileResult, error) {
 		Store:       recoveryRes.Store,
 		Scope:       req.Scope,
 		Quarantined: initiallyQuarantined,
+		Schema:      req.Schema,
 	}, req.Mode)
 	if err != nil {
 		return nil, err
@@ -145,6 +148,7 @@ func ExecuteReconcile(req ReconcileRequest) (*ReconcileResult, error) {
 			Store:       normalRes.Store,
 			Scope:       req.Scope,
 			Quarantined: initiallyQuarantined || normalRes.QuarantinedNow,
+			Schema:      req.Schema,
 		}, req.Mode)
 	}
 	summary := EvaluateFinalConfirmation(
@@ -227,6 +231,7 @@ func finalizeEarlyAfterRecovery(
 			Store:       recoveryRes.Store,
 			Scope:       req.Scope,
 			Quarantined: initiallyQuarantined,
+			Schema:      req.Schema,
 		}, req.Mode)
 	}
 	normalRes := NormalPhaseResult{
@@ -240,7 +245,16 @@ func finalizeEarlyAfterRecovery(
 	finalSnap, finalObsErr := selectFinalSnapshot(req, normalRes)
 	var finalPlan *plan.Result
 	if recoveryRes.Store != nil && !recoveryRes.StoreOutcomeUnknown {
-		finalPlan, _ = plan.Plan(plan.Input{Resource: req.Resource, Actor: req.Actor, Declaration: req.Declaration, Snapshot: finalSnap, Store: recoveryRes.Store, Scope: req.Scope, Quarantined: initiallyQuarantined}, req.Mode)
+		finalPlan, _ = plan.Plan(plan.Input{
+			Resource:    req.Resource,
+			Actor:       req.Actor,
+			Declaration: req.Declaration,
+			Snapshot:    finalSnap,
+			Store:       recoveryRes.Store,
+			Scope:       req.Scope,
+			Quarantined: initiallyQuarantined,
+			Schema:      req.Schema,
+		}, req.Mode)
 	}
 	summary := EvaluateFinalConfirmation(
 		req.Declaration,
@@ -274,7 +288,17 @@ func recordFinalObservationFailure(summary *ReconcileSummary, err error) {
 		return
 	}
 	summary.Convergence = plan.ConvergenceUnknown
-	summary.Diagnostics = append(summary.Diagnostics, model.Diagnostic{Code: model.CodeObservationUnavailable, Reason: "final in-lock observation failed", Cause: err})
+	var list model.DiagnosticList
+	if errors.As(err, &list) && len(list) > 0 {
+		summary.Diagnostics = append(summary.Diagnostics, list...)
+		for _, d := range list {
+			if d.Code == model.CodeObservationUnavailable {
+				summary.Counts.ObservationUnavailable++
+			}
+		}
+	} else {
+		summary.Diagnostics = append(summary.Diagnostics, model.Diagnostic{Code: model.CodeObservationUnavailable, Reason: "final in-lock observation failed", Cause: err})
+		summary.Counts.ObservationUnavailable++
+	}
 	model.SortDiagnostics(summary.Diagnostics)
-	summary.Counts.ObservationUnavailable++
 }

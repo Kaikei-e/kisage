@@ -4,11 +4,38 @@ import (
 	"slices"
 
 	lkal "github.com/Kaikei-e/LKAL"
+	"github.com/Kaikei-e/LKAL/schema"
 
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/plan"
 	"github.com/Kaikei-e/kisage/protocol"
+	"github.com/Kaikei-e/kisage/provider"
 )
+
+func buildSchemaView(s *schema.Schema) *SchemaView {
+	if s == nil {
+		return nil
+	}
+	return &SchemaView{
+		ID:      s.ID(),
+		Version: s.Version(),
+	}
+}
+
+func formatPathStrings(paths []model.Path) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	sorted := make([]model.Path, len(paths))
+	copy(sorted, paths)
+	slices.SortFunc(sorted, model.Path.Compare)
+	sorted = slices.CompactFunc(sorted, model.Path.Equal)
+	out := make([]string, len(sorted))
+	for i, p := range sorted {
+		out[i] = p.String()
+	}
+	return out
+}
 
 func buildPreviewRecoveryView(rec *plan.RecoveryReport, quarantined bool) RecoveryView {
 	if rec == nil {
@@ -116,6 +143,10 @@ func buildExecutedNormalView(planRes *plan.Result, normal protocol.NormalPhaseRe
 		if view.MetadataCandidatesCount == 0 {
 			view.MetadataCandidatesCount = len(planRes.Gate.MetadataCandidates)
 		}
+		if normal.Receipt != nil && normal.Receipt.Outcome == provider.ReceiptApplied &&
+			normal.Status != protocol.NormalBlocked && normal.Status != protocol.NormalFailed {
+			view.InactiveVariantFields = formatPathStrings(planRes.ToleratedInactivePaths)
+		}
 	}
 	return view
 }
@@ -186,15 +217,22 @@ func buildCountsView(c protocol.ExecutionCounts) ExecutionCountsView {
 	}
 }
 
-func buildDiagnosticViews(diags []model.Diagnostic) []DiagnosticView {
+func sortAndCompactDiagnostics(diags []model.Diagnostic) []model.Diagnostic {
 	if len(diags) == 0 {
-		return []DiagnosticView{}
+		return nil
 	}
 	sorted := slices.Clone(diags)
 	model.SortDiagnostics(sorted)
-	sorted = slices.CompactFunc(sorted, func(a, b model.Diagnostic) bool {
+	return slices.CompactFunc(sorted, func(a, b model.Diagnostic) bool {
 		return model.CompareDiagnostics(a, b) == 0 && a.NextAction == b.NextAction
 	})
+}
+
+func buildDiagnosticViews(diags []model.Diagnostic) []DiagnosticView {
+	sorted := sortAndCompactDiagnostics(diags)
+	if len(sorted) == 0 {
+		return []DiagnosticView{}
+	}
 	out := make([]DiagnosticView, len(sorted))
 	for i, d := range sorted {
 		out[i] = buildSingleDiagnosticView(d)

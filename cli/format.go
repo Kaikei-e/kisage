@@ -33,6 +33,7 @@ func FormatOutcomeText(outcome *ExecutionOutcome) string {
 func formatPlanText(doc PlanDocument) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "mode: %s\nresource: %s\ndeclarationDigest: %s\n", doc.Mode, doc.Resource, doc.DeclarationDigest)
+	formatSchemaLine(&b, doc.Schema)
 	if doc.ConditionalOnRecovery {
 		fmt.Fprintf(&b, "note: conditional plan assuming Stabilize and recovery persistence succeed\n")
 	}
@@ -45,6 +46,7 @@ func formatPlanText(doc PlanDocument) string {
 		doc.Plans.Apply.NormalExecution.MetadataCandidatesCount,
 		doc.Plans.Apply.NormalExecution.DeferredCount,
 		doc.Plans.Apply.NormalExecution.SuppressedCount)
+	formatInactiveVariantFields(&b, doc.Plans.Apply.NormalExecution.InactiveVariantFields)
 	formatPathDetails(&b, doc.Plans.Apply.PathResults)
 	formatDiagnostics(&b, doc.Plans.Apply.Summary.Diagnostics)
 	fmt.Fprintf(&b, "plans.prune: execution=%s envOps=%d metadataOps=%d deferred=%d suppressed=%d\n",
@@ -53,6 +55,7 @@ func formatPlanText(doc PlanDocument) string {
 		doc.Plans.Prune.NormalExecution.MetadataCandidatesCount,
 		doc.Plans.Prune.NormalExecution.DeferredCount,
 		doc.Plans.Prune.NormalExecution.SuppressedCount)
+	formatInactiveVariantFields(&b, doc.Plans.Prune.NormalExecution.InactiveVariantFields)
 	formatPathDetails(&b, doc.Plans.Prune.PathResults)
 	formatDiagnostics(&b, doc.Plans.Prune.Summary.Diagnostics)
 	fmt.Fprintf(&b, "summary: execution=%s convergence=%s\n", doc.Summary.Execution, doc.Summary.Convergence)
@@ -62,11 +65,13 @@ func formatPlanText(doc PlanDocument) string {
 func formatCommandText(doc CommandDocument) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "mode: %s\nresource: %s\ndeclarationDigest: %s\n", doc.Mode, doc.Resource, doc.DeclarationDigest)
+	formatSchemaLine(&b, doc.Schema)
 	fmt.Fprintf(&b, "recovery: status=%s persisted=%d unresolved=%d\n",
 		doc.Recovery.Status, doc.Recovery.PersistedCount, doc.Recovery.UnresolvedCount)
 	formatRecoveryDetails(&b, doc.Recovery)
 	fmt.Fprintf(&b, "normalExecution: status=%s appliedEnv=%d committedMetadata=%d\n",
 		doc.NormalExecution.Status, doc.NormalExecution.AppliedEnvCount, doc.NormalExecution.CommittedMetadataCount)
+	formatInactiveVariantFields(&b, doc.NormalExecution.InactiveVariantFields)
 	if doc.Explanation != nil {
 		fmt.Fprintf(&b, "explain: path=%s observed=%s ownerRevision=%d token=%s apply=%s prune=%s\n",
 			doc.Explanation.Path,
@@ -77,6 +82,12 @@ func formatCommandText(doc CommandDocument) string {
 			doc.Explanation.PruneExecution)
 		fmt.Fprintf(&b, "  ownership: manager=%s origin=%s pending=%t permissions=%s\n", doc.Explanation.OwnerManager, doc.Explanation.OwnerOrigin, doc.Explanation.HasPending, doc.Explanation.GrantedPermissions)
 		fmt.Fprintf(&b, "  declared=%t desired=%s\n", doc.Explanation.Declared, doc.Explanation.DesiredValue)
+		if doc.Explanation.InactiveVariant {
+			fmt.Fprintf(&b, "  inactiveVariant=true\n")
+		}
+		if doc.Explanation.SchemaDefault != "" {
+			fmt.Fprintf(&b, "  schemaDefault=%s\n", doc.Explanation.SchemaDefault)
+		}
 	}
 	formatPathDetails(&b, doc.PathResults)
 	if doc.Resolution != nil {
@@ -91,6 +102,20 @@ func formatCommandText(doc CommandDocument) string {
 		doc.Summary.Execution, doc.Summary.Convergence, len(doc.Summary.Diagnostics))
 	formatDiagnostics(&b, doc.Summary.Diagnostics)
 	return b.String()
+}
+
+func formatSchemaLine(b *strings.Builder, s *SchemaView) {
+	if s == nil {
+		return
+	}
+	fmt.Fprintf(b, "schema: id=%s version=%s\n", s.ID, s.Version)
+}
+
+func formatInactiveVariantFields(b *strings.Builder, fields []string) {
+	if len(fields) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "  inactiveVariantFields: %s\n", strings.Join(fields, ", "))
 }
 
 func formatRecoveryDetails(b *strings.Builder, rec RecoveryView) {

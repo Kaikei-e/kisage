@@ -1,10 +1,12 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
 	lkal "github.com/Kaikei-e/LKAL"
+	"github.com/Kaikei-e/LKAL/schema"
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/observation"
 	"github.com/Kaikei-e/kisage/ownership"
@@ -136,6 +138,21 @@ func VerifyBatchExpectations(snap *observation.Snapshot, ops []plan.EnvironmentO
 // values, verifies the Frame Condition, and returns the patched bytes (ADR 0004 §2, §5; Counterexamples #1, #4, #13, #28, #32).
 // If any check fails, ApplyBatchToBytes returns ReceiptNotApplied and nil bytes.
 func ApplyBatchToBytes(name string, src []byte, batchID string, ops []plan.EnvironmentOp) ([]byte, *lkal.File, Receipt) {
+	return ApplyBatchToBytesWithSchema(name, src, batchID, ops, nil, ApplyBatchOptions{})
+}
+
+// ApplyBatchToBytesWithSchema behaves like ApplyBatchToBytes and, when s is non-nil,
+// validates the formatted output bytes against s before any write occurs.
+// Requested tolerated paths that are inactive-variant leaves are temporarily omitted
+// during validation while remaining intact in the returned bytes for subsequent prune.
+func ApplyBatchToBytesWithSchema(
+	name string,
+	src []byte,
+	batchID string,
+	ops []plan.EnvironmentOp,
+	s *schema.Schema,
+	opts ApplyBatchOptions,
+) ([]byte, *lkal.File, Receipt) {
 	if batchID == "" {
 		return nil, nil, Receipt{
 			Outcome: ReceiptNotApplied,
@@ -148,13 +165,9 @@ func ApplyBatchToBytes(name string, src []byte, batchID string, ops []plan.Envir
 	f, err := lkal.Parse(name, src)
 	if err != nil {
 		return nil, nil, Receipt{
-			BatchID: batchID,
-			Outcome: ReceiptNotApplied,
-			Diagnostics: []model.Diagnostic{{
-				Code:   model.CodeObservationUnavailable,
-				Reason: fmt.Sprintf("failed to parse LKAL target file %q: %v", name, err),
-				Cause:  err,
-			}},
+			BatchID:     batchID,
+			Outcome:     ReceiptNotApplied,
+			Diagnostics: model.DiagnosticsFromLKAL(model.CodeObservationUnavailable, err, ""),
 		}
 	}
 
@@ -189,10 +202,78 @@ func ApplyBatchToBytes(name string, src []byte, batchID string, ops []plan.Envir
 	if err := structure.VerifyFrameCondition(beforeRecord, f.Data(), targetPaths...); err != nil {
 		return nil, nil, receiptFromError(batchID, nil, err)
 	}
-	return f.Format(), f, Receipt{
-		BatchID: batchID,
-		Outcome: ReceiptApplied,
+	out := f.Format()
+	if s == nil {
+		return out, f, Receipt{
+			BatchID: batchID,
+			Outcome: ReceiptApplied,
+		}
 	}
+
+	violations, advisories := validateFormattedWithSchema(name, out, s, opts.ToleratedInactivePaths)
+	if len(violations) > 0 {
+		return nil, nil, Receipt{
+			BatchID:     batchID,
+			Outcome:     ReceiptNotApplied,
+			Diagnostics: violations,
+		}
+	}
+	// Return out rather than the re-parsed copy so tolerated inactive-variant leaves
+	// remain untouched for subsequent prune and satisfy the frame condition.
+	return out, f, Receipt{
+		BatchID:     batchID,
+		Outcome:     ReceiptApplied,
+		Diagnostics: advisories,
+	}
+}
+
+func validateFormattedWithSchema(
+	name string,
+	out []byte,
+	s *schema.Schema,
+	requestedTolerated []model.Path,
+) (violations []model.Diagnostic, advisories []model.Diagnostic) {
+	// Re-parse formatted output so validation line:col positions match the bytes that would be written.
+	f2, err := lkal.Parse(name, out)
+	if err != nil {
+		diags := model.DiagnosticsFromLKAL(model.CodeSchemaViolation, err, plan.NextActionFixSchemaViolation)
+		model.SortDiagnostics(diags)
+		return diags, nil
+	}
+
+	tolerated, err := plan.ToleratedInactiveLeaves(s, f2.Data(), requestedTolerated)
+	if err != nil {
+		diags := model.DiagnosticsFromLKAL(model.CodeSchemaViolation, err, plan.NextActionFixSchemaViolation)
+		model.SortDiagnostics(diags)
+		return diags, nil
+	}
+	for _, p := range tolerated {
+		if delErr := f2.Delete(p.LKALPath()); delErr != nil {
+			diags := model.DiagnosticsFromLKAL(model.CodeSchemaViolation, delErr, plan.NextActionFixSchemaViolation)
+			model.SortDiagnostics(diags)
+			return diags, nil
+		}
+	}
+
+	if err := s.Validate(f2); err != nil {
+		diags := model.DiagnosticsFromLKAL(model.CodeSchemaViolation, err, plan.NextActionFixSchemaViolation)
+		model.SortDiagnostics(diags)
+		return diags, nil
+	}
+
+	if len(tolerated) > 0 {
+		advisories = make([]model.Diagnostic, 0, len(tolerated))
+		for _, p := range tolerated {
+			advisories = append(advisories, model.Diagnostic{
+				Code:       model.CodeSchemaInactiveVariantPendingPrune,
+				Path:       p.Clone(),
+				Reason:     fmt.Sprintf("inactive-variant leaf %s is tolerated during apply pending prune", p),
+				NextAction: plan.NextActionPrune,
+			})
+		}
+		model.SortDiagnostics(advisories)
+	}
+	return nil, advisories
 }
 
 func extractOpPaths(ops []plan.EnvironmentOp) []model.Path {
@@ -209,6 +290,18 @@ func receiptFromError(batchID string, p model.Path, err error) Receipt {
 			BatchID:     batchID,
 			Outcome:     ReceiptNotApplied,
 			Diagnostics: []model.Diagnostic{d.WithPath(p)},
+		}
+	}
+	var list model.DiagnosticList
+	if errors.As(err, &list) && len(list) > 0 {
+		diags := make([]model.Diagnostic, len(list))
+		for i, d := range list {
+			diags[i] = d.WithPath(p)
+		}
+		return Receipt{
+			BatchID:     batchID,
+			Outcome:     ReceiptNotApplied,
+			Diagnostics: diags,
 		}
 	}
 	return Receipt{

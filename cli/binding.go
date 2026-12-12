@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Kaikei-e/LKAL/schema"
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/ownership"
 	"github.com/Kaikei-e/kisage/protocol"
@@ -20,6 +21,7 @@ type DeclarationBinding struct {
 	DeclarationFile string
 	Resource        ownership.ResourceID
 	Scope           scope.Scope
+	Schema          *schema.Schema
 }
 
 // Validate checks that b has a clean absolute DeclarationFile, a valid ResourceID, and a valid Scope.
@@ -42,6 +44,7 @@ type ResolvedContext struct {
 	DeclarationFile string
 	ResourceBinding ownership.ResourceBinding
 	Scope           scope.Scope
+	Schema          *schema.Schema
 }
 
 // HostEnvironment holds the Root-of-Trust host bindings for CLI and MCP execution (ADR 0002 §4, ADR 0005 §1, Counterexample #16).
@@ -122,6 +125,19 @@ func NewHostEnvironment(cfg HostEnvironmentConfig) (*HostEnvironment, error) {
 		seenResources[db.Resource] = db.DeclarationFile
 		bindingsMap[db.DeclarationFile] = db
 	}
+	// Configure provider schemas only after all bindings validate so errors leave Provider untouched.
+	if setter, ok := cfg.Provider.(interface {
+		SetSchema(ownership.ResourceID, *schema.Schema) error
+	}); ok {
+		for _, db := range cfg.DeclarationBindings {
+			if db.Schema == nil {
+				continue
+			}
+			if err := setter.SetSchema(db.Resource, db.Schema); err != nil {
+				return nil, err
+			}
+		}
+	}
 	gen := cfg.BatchIDGenerator
 	if gen == nil {
 		gen = defaultBatchID
@@ -188,6 +204,7 @@ func (h *HostEnvironment) ResolveExecutionContext(declFile string, untrustedActo
 		DeclarationFile: clean,
 		ResourceBinding: resBinding,
 		Scope:           db.Scope,
+		Schema:          db.Schema,
 	}, nil
 }
 

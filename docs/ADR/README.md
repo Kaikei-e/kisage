@@ -16,6 +16,8 @@
    揮発的な `ExecutionBatch` と環境操作のみを永続化する `DurableIntent` の分離、ロック順序（$\sigma \to \text{Resource}$）を統一した7段階バッチ手順、所有 Commit 前のロック内契約検証と違反時の Resource 隔離（`K503`）、観測スナップショットを耐久化する `Provider.Stabilize` を前提としたクラッシュ回復、および Linux ローカル LKAL ファイル Provider の実装契約を定める。
 5. **[0005 — CLI/MCPインターフェース・フェーズ別結果集約・Lean 4形式検証と60反例ゲート](0005-cli-mcp-result-aggregation-and-verification-gates.md)**（depends-on: `0002`, `0003`, `0004`）
    CLI / MCP の6操作インターフェース、終了コード（`plan -detailed-exitcode` を含む）、`recovery` と `normalExecution` を分離した JSON 出力スキーマと `summary.execution` の決定論的集約表、診断コード `K102`〜`K604`、Lean 4 で証明する `Plan` 安全性11定理・プロトコル不変条件・有限実行収束、および [60件の必須反例サンプル](../samples/required-counterexamples.md) と Phase 0〜5 の完了ゲートを定める。
+6. **[0006 — ホスト束縛のオプトイン LKAL スキーマ検証・構造化診断・バリアント切替時の Apply/Prune 協調](0006-host-bound-lkal-schema-validation.md)**（depends-on: `0001`, `0002`, `0003`, `0004`, `0005`）
+   タグ固定の `LKAL v0.4.0` を前提に、保護された `host.json` の `schemaFile` によるオプトインのスキーマ束縛（読込・コンパイル失敗は `K103`・終了コード `1`）、Provider の rename 前権威検証（違反時は `NotApplied`・環境変更ゼロ・非隔離）と `plan` の純粋早期検証（`Opaque`/`Unknown` 時スキップ、違反時は `K104`・全件抑止、環境変更ゼロ時は不動点保持のため非実行）、`(*Schema).InactiveVariantFields` と as-if-pruned クローンによる弁別子切替時の `Apply`/`Prune` 協調（`K605` 通知）、`Complete` の `explain` 読み取り専用利用（`schemaDefault`）、`*lkal.ErrorList` の構造化展開と加法的 JSON 拡張（`schemaVersion: "1"` 維持・MCP 非変更）、`lkal.ValueHint` 差分テストおよび `examples/healthcheck` のコンシューマ側検証、Lean 4・60反例ゲートの不変性を定める。
 
 ## 規範の変更と適合性
 

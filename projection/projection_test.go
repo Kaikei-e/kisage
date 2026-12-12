@@ -206,3 +206,79 @@ func TestProgrammaticBoundaryValidation(t *testing.T) {
 		assertDiagnosticCode(t, err, model.CodeInvalidInput)
 	})
 }
+
+func TestParseDeclarationExpandsLKALErrorList(t *testing.T) {
+	t.Run("multiple LKAL errors expand into one Diagnostic per LKAL error", func(t *testing.T) {
+		src := []byte("@lkal \"0.1\"\n\"$bad\" = 1\ndup = 1\ndup = 2\nmixed = [1, \"two\"]\n")
+		_, err := projection.ParseDeclaration("multi-err.lkal", src)
+		if err == nil {
+			t.Fatalf("expected parse error, got nil")
+		}
+
+		var diags model.DiagnosticList
+		if !errors.As(err, &diags) {
+			t.Fatalf("expected model.DiagnosticList, got %T: %v", err, err)
+		}
+		if len(diags) != 3 {
+			t.Fatalf("expected 3 diagnostics, got %d: %+v", len(diags), diags)
+		}
+
+		wantReasons := []string{
+			"[L205 at multi-err.lkal:2:1] key starts with $",
+			"[L201 at multi-err.lkal:4:1] duplicate key or label",
+			"[L204 at multi-err.lkal:5:13] list mixes types",
+		}
+		wantHints := []string{
+			"rename the key",
+			"remove one of them",
+			"use one type for all elements",
+		}
+		for i := range wantReasons {
+			if diags[i].Code != model.CodeInvalidInput {
+				t.Errorf("diags[%d].Code = %q, want %q", i, diags[i].Code, model.CodeInvalidInput)
+			}
+			if diags[i].Reason != wantReasons[i] {
+				t.Errorf("diags[%d].Reason = %q, want %q", i, diags[i].Reason, wantReasons[i])
+			}
+			if diags[i].NextAction != wantHints[i] {
+				t.Errorf("diags[%d].NextAction = %q, want %q", i, diags[i].NextAction, wantHints[i])
+			}
+			var lkalErr *lkal.Error
+			if !errors.As(diags[i], &lkalErr) {
+				t.Errorf("diags[%d] does not unwrap to *lkal.Error", i)
+			}
+		}
+
+		// Ensure DiagnosticList still unwraps to the first Diagnostic for callers using errors.As(err, &diag).
+		first := assertDiagnosticCode(t, err, model.CodeInvalidInput)
+		if first.Reason != wantReasons[0] {
+			t.Fatalf("first unwrapped Diagnostic.Reason = %q, want %q", first.Reason, wantReasons[0])
+		}
+		if gotLines := strings.Split(err.Error(), "\n"); len(gotLines) != 3 {
+			t.Fatalf("expected 3 lines in DiagnosticList.Error(), got %d: %q", len(gotLines), err.Error())
+		}
+	})
+
+	t.Run("single LKAL parse error returns one-entry DiagnosticList", func(t *testing.T) {
+		_, err := projection.ParseDeclaration("no-header.lkal", []byte("a = 1\n"))
+		if err == nil {
+			t.Fatalf("expected parse error, got nil")
+		}
+		var diags model.DiagnosticList
+		if !errors.As(err, &diags) {
+			t.Fatalf("expected model.DiagnosticList, got %T: %v", err, err)
+		}
+		if len(diags) != 1 {
+			t.Fatalf("expected 1 diagnostic, got %d: %+v", len(diags), diags)
+		}
+		if diags[0].Code != model.CodeInvalidInput {
+			t.Fatalf("expected K101, got %s", diags[0].Code)
+		}
+		if !strings.HasPrefix(diags[0].Reason, "[L105 at no-header.lkal:1:1] ") {
+			t.Fatalf("unexpected reason: %q", diags[0].Reason)
+		}
+		if diags[0].NextAction == "" {
+			t.Fatalf("expected NextAction populated from LKAL hint")
+		}
+	})
+}

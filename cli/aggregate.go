@@ -212,6 +212,7 @@ func buildModePlanView(
 		normView.EnvironmentOpsCount = len(modeRes.Gate.Changes)
 		normView.MetadataCandidatesCount = len(modeRes.Gate.MetadataCandidates)
 		normView.DeferredCount = len(modeRes.Gate.DeferredActions)
+		normView.InactiveVariantFields = formatPathStrings(modeRes.ToleratedInactivePaths)
 	}
 
 	return ModePlanView{
@@ -237,6 +238,7 @@ func buildExplanationView(exp *plan.Explanation, applyPR, prunePR PathResultView
 		OwnerRevision:      exp.OwnerRevision,
 		ConditionToken:     exp.ConditionToken.String(),
 		GrantedPermissions: exp.GrantedPerms.String(),
+		InactiveVariant:    exp.InactiveVariant,
 		Apply:              applyPR,
 		Prune:              prunePR,
 		ApplyExecution:     exp.ApplyExecution.String(),
@@ -244,6 +246,9 @@ func buildExplanationView(exp *plan.Explanation, applyPR, prunePR PathResultView
 	}
 	if exp.Declared && exp.DesiredValue != nil {
 		view.DesiredValue = string(lkal.FormatValue(exp.DesiredValue))
+	}
+	if exp.SchemaDefault != nil {
+		view.SchemaDefault = string(lkal.FormatValue(exp.SchemaDefault))
 	}
 	if exp.Owner != nil {
 		view.OwnerManager = string(exp.Owner.Manager)

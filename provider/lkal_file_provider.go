@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	lkal "github.com/Kaikei-e/LKAL"
+	"github.com/Kaikei-e/LKAL/schema"
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/observation"
 	"github.com/Kaikei-e/kisage/ownership"
@@ -61,9 +62,15 @@ type FaultHooks struct {
 type LKALFileProvider struct {
 	mu           sync.RWMutex
 	bindings     map[ownership.ResourceID]ownership.ResourceBinding
+	schemas      map[ownership.ResourceID]*schema.Schema
 	lastObserved map[ownership.ResourceID][32]byte
 	Hooks        FaultHooks
 }
+
+var (
+	_ Provider                = (*LKALFileProvider)(nil)
+	_ BatchApplierWithOptions = (*LKALFileProvider)(nil)
+)
 
 // NewLKALFileProvider constructs an LKALFileProvider from a validated ResourceRegistry.
 func NewLKALFileProvider(reg *ownership.ResourceRegistry) (*LKALFileProvider, error) {
@@ -82,8 +89,47 @@ func NewLKALFileProvider(reg *ownership.ResourceRegistry) (*LKALFileProvider, er
 	}
 	return &LKALFileProvider{
 		bindings:     bindings,
+		schemas:      make(map[ownership.ResourceID]*schema.Schema),
 		lastObserved: make(map[ownership.ResourceID][32]byte),
 	}, nil
+}
+
+// SetSchema binds an optional compiled LKAL schema to a registered resource.
+// Passing nil disables pre-rename schema validation for resID.
+func (p *LKALFileProvider) SetSchema(resID ownership.ResourceID, s *schema.Schema) error {
+	if p == nil {
+		return model.Diagnostic{
+			Code:   model.CodeInvalidInput,
+			Reason: "provider must not be nil",
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.bindings[resID]; !ok {
+		return model.Diagnostic{
+			Code:   model.CodeInvalidInput,
+			Reason: fmt.Sprintf("unregistered resource %q", resID),
+		}
+	}
+	if s == nil {
+		delete(p.schemas, resID)
+		return nil
+	}
+	if p.schemas == nil {
+		p.schemas = make(map[ownership.ResourceID]*schema.Schema)
+	}
+	p.schemas[resID] = s
+	return nil
+}
+
+// Schema returns the compiled LKAL schema bound to resID, or nil if disabled.
+func (p *LKALFileProvider) Schema(resID ownership.ResourceID) *schema.Schema {
+	if p == nil {
+		return nil
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.schemas[resID]
 }
 
 // Observe inspects the target LKAL file for resID (verifying path components, physical identity,
@@ -111,12 +157,24 @@ func (p *LKALFileProvider) Observe(resID ownership.ResourceID, paths ...model.Pa
 //   - Any precondition failure or pre-rename error returns ReceiptNotApplied with zero target modification.
 //   - Any error during or after Root.Rename (such as parent directory fsync failure) returns ReceiptIndeterminate (Counterexample #26).
 func (p *LKALFileProvider) ApplyBatch(resID ownership.ResourceID, batchID string, ops []plan.EnvironmentOp) Receipt {
+	return p.ApplyBatchWithOptions(resID, batchID, ops, ApplyBatchOptions{})
+}
+
+// ApplyBatchWithOptions applies a batch of environment operations with optional per-batch
+// settings such as inactive-variant leaf paths tolerated during apply pending prune.
+func (p *LKALFileProvider) ApplyBatchWithOptions(
+	resID ownership.ResourceID,
+	batchID string,
+	ops []plan.EnvironmentOp,
+	opts ApplyBatchOptions,
+) Receipt {
 	binding, meta, rawBytes, err := p.readRawAndValidate(resID)
 	if err != nil {
 		return receiptFromError(batchID, nil, err)
 	}
 	p.mu.RLock()
 	lastDigest, hasLast := p.lastObserved[resID]
+	boundSchema := p.schemas[resID]
 	p.mu.RUnlock()
 	if hasLast && sha256.Sum256(rawBytes) != lastDigest {
 		return Receipt{
@@ -129,7 +187,7 @@ func (p *LKALFileProvider) ApplyBatch(resID ownership.ResourceID, batchID string
 			}},
 		}
 	}
-	patched, _, receipt := ApplyBatchToBytes(binding.TargetPath, rawBytes, batchID, ops)
+	patched, _, receipt := ApplyBatchToBytesWithSchema(binding.TargetPath, rawBytes, batchID, ops, boundSchema, opts)
 	if receipt.Outcome != ReceiptApplied {
 		return receipt
 	}
@@ -137,6 +195,10 @@ func (p *LKALFileProvider) ApplyBatch(resID ownership.ResourceID, batchID string
 		patched = p.Hooks.MutatePatchedBytesForTest(resID, batchID, patched)
 	}
 	res := p.replaceAndSyncWithRoot(binding, meta, batchID, patched)
+	if res.Outcome == ReceiptApplied && len(receipt.Diagnostics) > 0 {
+		res.Diagnostics = append(res.Diagnostics, receipt.Diagnostics...)
+		model.SortDiagnostics(res.Diagnostics)
+	}
 	if res.Outcome == ReceiptApplied || res.Outcome == ReceiptIndeterminate {
 		p.mu.Lock()
 		delete(p.lastObserved, resID)
@@ -184,11 +246,7 @@ func (p *LKALFileProvider) readAndValidateTargetWithBytes(resID ownership.Resour
 	}
 	f, err := lkal.Parse(binding.TargetPath, rawBytes)
 	if err != nil {
-		return binding, meta, nil, nil, model.Diagnostic{
-			Code:   model.CodeObservationUnavailable,
-			Reason: fmt.Sprintf("failed to parse LKAL file %q: %v", binding.TargetPath, err),
-			Cause:  err,
-		}
+		return binding, meta, nil, nil, model.DiagnosticsFromLKAL(model.CodeObservationUnavailable, err, "")
 	}
 	return binding, meta, rawBytes, f, nil
 }

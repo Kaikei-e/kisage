@@ -86,11 +86,13 @@ func (h *HostEnvironment) executePlan(
 		Store:       store,
 		Scope:       ctx.Scope,
 		Quarantined: qt.IsQuarantined(resID),
+		Schema:      ctx.Schema,
 	})
 	if err != nil {
 		return nil, err
 	}
 	doc := BuildPlanDocument(declSnap.Digest, preview)
+	doc.Schema = buildSchemaView(ctx.Schema)
 	execStatus := mapPlanExecToSummary(preview.Execution)
 	exitCode := ComputePlanExitCode(detailedExitCode, execStatus, nil)
 	return &ExecutionOutcome{
@@ -122,6 +124,7 @@ func (h *HostEnvironment) executeReconcile(
 		BatchID:     h.batchIDGenerator(),
 		Declaration: declSnap.Declaration,
 		Scope:       ctx.Scope,
+		Schema:      ctx.Schema,
 		Provider:    h.provider,
 		StoreRepo:   h.storeRepo,
 		Locks:       h.locks,
@@ -130,6 +133,7 @@ func (h *HostEnvironment) executeReconcile(
 		return nil, err
 	}
 	doc := BuildReconcileDocument(declSnap.Digest, res)
+	doc.Schema = buildSchemaView(ctx.Schema)
 	exitCode := ComputeStandardExitCode(res.Summary.Execution, nil)
 	return &ExecutionOutcome{
 		Subcommand:      sub,
@@ -166,6 +170,7 @@ func (h *HostEnvironment) executeExplain(
 		Store:       store,
 		Scope:       ctx.Scope,
 		Quarantined: qt.IsQuarantined(resID),
+		Schema:      ctx.Schema,
 	}
 	preview, err := plan.PlanPreview(in)
 	if err != nil {
@@ -176,6 +181,7 @@ func (h *HostEnvironment) executeExplain(
 		return nil, err
 	}
 	doc := BuildExplainDocument(declSnap.Digest, preview, exp)
+	doc.Schema = buildSchemaView(ctx.Schema)
 	execStatus := parseSummaryExecutionString(doc.Summary.Execution)
 	exitCode := ComputeStandardExitCode(execStatus, nil)
 	return &ExecutionOutcome{
@@ -219,6 +225,7 @@ func (h *HostEnvironment) executeResolution(
 		return nil, err
 	}
 	doc := BuildResolutionDocument(declSnap.Digest, resID, targetPath, action, res)
+	doc.Schema = buildSchemaView(ctx.Schema)
 	var diagErr error
 	for _, d := range res.Diagnostics {
 		if d.Code == model.CodeInvalidInput {

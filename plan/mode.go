@@ -3,6 +3,7 @@ package plan
 import (
 	"fmt"
 
+	"github.com/Kaikei-e/LKAL/schema"
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/observation"
 	"github.com/Kaikei-e/kisage/ownership"
@@ -83,6 +84,12 @@ const (
 
 	// NextActionRetiredReleaseRequiresResolve indicates that releasing a drifted retired Created leaf requires Own+Resolve permission.
 	NextActionRetiredReleaseRequiresResolve = "requires Own+Resolve permission to run release (or update host scope)"
+
+	// NextActionFixSchemaViolation is the fallback guidance for K104 (SchemaViolation) when LKAL supplies no hint.
+	NextActionFixSchemaViolation = "update the declaration or target document to satisfy the bound schema"
+
+	// NextActionSchemaEmptiedRecord explains why a prune that empties a record with required constraints is blocked (ADR 0001 §4).
+	NextActionSchemaEmptiedRecord = "kisage keeps emptied records; remove or complete the emptied block via trusted maintenance"
 )
 
 // Input holds the immutable snapshot inputs to the pure planning pipeline (ADR 0003 §1).
@@ -94,6 +101,7 @@ type Input struct {
 	Store       *ownership.Store
 	Scope       scope.Scope
 	Quarantined bool
+	Schema      *schema.Schema
 }
 
 // ValidateInput checks all structural and boundary invariants on Input before planning (ADR 0003 §1 item 1).

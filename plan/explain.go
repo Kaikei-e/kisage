@@ -13,22 +13,24 @@ import (
 
 // Explanation holds the read-only `explain FILE PATH` inspection result (ADR 0003 §3, ADR 0005 §1).
 type Explanation struct {
-	Resource       ownership.ResourceID
-	Actor          ownership.ActorID
-	Path           model.Path
-	Declared       bool
-	DesiredValue   lkal.Value
-	Observed       observation.Observed
-	Ancestors      []structure.AncestorObservation
-	Owner          *ownership.OwnerEntry
-	OwnerRevision  uint64
-	ConditionToken ConditionToken
-	GrantedPerms   scope.PermissionSet
-	Apply          PathResult
-	Prune          PathResult
-	ApplyExecution ExecutionStatus
-	PruneExecution ExecutionStatus
-	Diagnostics    []model.Diagnostic
+	Resource        ownership.ResourceID
+	Actor           ownership.ActorID
+	Path            model.Path
+	Declared        bool
+	DesiredValue    lkal.Value
+	Observed        observation.Observed
+	Ancestors       []structure.AncestorObservation
+	Owner           *ownership.OwnerEntry
+	OwnerRevision   uint64
+	ConditionToken  ConditionToken
+	GrantedPerms    scope.PermissionSet
+	Apply           PathResult
+	Prune           PathResult
+	ApplyExecution  ExecutionStatus
+	PruneExecution  ExecutionStatus
+	Diagnostics     []model.Diagnostic
+	InactiveVariant bool
+	SchemaDefault   lkal.Value
 }
 
 // ExplainPath computes the read-only inspection for path under in (ADR 0003 §3, ADR 0005 §1).
@@ -68,23 +70,27 @@ func ExplainPath(in Input, path model.Path) (*Explanation, error) {
 	model.SortDiagnostics(diags)
 	diags = deduplicateDiagnostics(diags)
 
+	inactiveVariant, schemaDefault := explainSchemaInfo(in.Schema, in.Snapshot, path, check.Target)
+
 	return &Explanation{
-		Resource:       in.Resource,
-		Actor:          in.Actor,
-		Path:           path.Clone(),
-		Declared:       declared,
-		DesiredValue:   desired,
-		Observed:       check.Target,
-		Ancestors:      check.Ancestors,
-		Owner:          ownerPtr,
-		OwnerRevision:  rev,
-		ConditionToken: tok,
-		GrantedPerms:   granted,
-		Apply:          applyPR,
-		Prune:          prunePR,
-		ApplyExecution: preview.Apply.Execution,
-		PruneExecution: preview.Prune.Execution,
-		Diagnostics:    diags,
+		Resource:        in.Resource,
+		Actor:           in.Actor,
+		Path:            path.Clone(),
+		Declared:        declared,
+		DesiredValue:    desired,
+		Observed:        check.Target,
+		Ancestors:       check.Ancestors,
+		Owner:           ownerPtr,
+		OwnerRevision:   rev,
+		ConditionToken:  tok,
+		GrantedPerms:    granted,
+		Apply:           applyPR,
+		Prune:           prunePR,
+		ApplyExecution:  preview.Apply.Execution,
+		PruneExecution:  preview.Prune.Execution,
+		Diagnostics:     diags,
+		InactiveVariant: inactiveVariant,
+		SchemaDefault:   schemaDefault,
 	}, nil
 }
 
