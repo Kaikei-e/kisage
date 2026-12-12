@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	lkal "github.com/Kaikei-e/LKAL"
+	"github.com/Kaikei-e/LKAL/schema"
 	"github.com/Kaikei-e/kisage/cli"
 	"github.com/Kaikei-e/kisage/host"
 )
@@ -81,6 +84,209 @@ func TestInvalidConfiguration(t *testing.T) {
 	raw, _ := templates.ReadFile("config.lkal")
 	if _, err := parseConfig("unapplied", raw); err == nil {
 		t.Fatal("an unapplied configuration must not report success")
+	}
+}
+
+func TestEmbeddedSchemaCompiles(t *testing.T) {
+	s, err := schema.Compile("config.schema.lkal", configSchemaSource)
+	if err != nil {
+		t.Fatalf("schema.Compile failed: %v", err)
+	}
+	if s.ID() != "kisage/examples/healthcheck/config" {
+		t.Fatalf("unexpected schema ID: %q", s.ID())
+	}
+	if s.Version() != "0.1.0" {
+		t.Fatalf("unexpected schema version: %q", s.Version())
+	}
+	formatted, err := lkal.Format(configSchemaSource)
+	if err != nil {
+		t.Fatalf("lkal.Format failed: %v", err)
+	}
+	if !bytes.Equal(formatted, configSchemaSource) {
+		t.Fatalf("config.schema.lkal is not in canonical LKAL format:\n%s", formatted)
+	}
+}
+
+func TestSchemaValidationErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		src      string
+		wantCode string
+		wantPath string
+	}{
+		{
+			name:     "missing local",
+			src:      "@lkal \"0.1\"\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L502",
+			wantPath: "local",
+		},
+		{
+			name:     "missing timeout_ms",
+			src:      "@lkal \"0.1\"\nlocal {}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L502",
+			wantPath: "local/timeout_ms",
+		},
+		{
+			name:     "timeout_ms wrong type",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = \"2000\"\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L501",
+			wantPath: "local/timeout_ms",
+		},
+		{
+			name:     "timeout_ms below min",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 0\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L504",
+			wantPath: "local/timeout_ms",
+		},
+		{
+			name:     "timeout_ms above max",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 60001\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L504",
+			wantPath: "local/timeout_ms",
+		},
+		{
+			name:     "unknown field in local",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n  extra = \"nope\"\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L503",
+			wantPath: "local/extra",
+		},
+		{
+			name:     "missing checks (unapplied config)",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\n",
+			wantCode: "L502",
+			wantPath: "checks",
+		},
+		{
+			name:     "empty checks map",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {}\n",
+			wantCode: "L504",
+			wantPath: "checks",
+		},
+		{
+			name:     "endpoint not a record",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api = \"http://localhost/health\"\n}\n",
+			wantCode: "L501",
+			wantPath: "checks/api",
+		},
+		{
+			name:     "url wrong type",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = 123\n    status = 200\n  }\n}\n",
+			wantCode: "L501",
+			wantPath: "checks/api/url",
+		},
+		{
+			name:     "url non-http scheme",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"file:///etc/passwd\"\n    status = 200\n  }\n}\n",
+			wantCode: "L505",
+			wantPath: "checks/api/url",
+		},
+		{
+			name:     "url relative path",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L505",
+			wantPath: "checks/api/url",
+		},
+		{
+			name:     "url missing host",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://\"\n    status = 200\n  }\n}\n",
+			wantCode: "L505",
+			wantPath: "checks/api/url",
+		},
+		{
+			name:     "status wrong type",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = \"200\"\n  }\n}\n",
+			wantCode: "L501",
+			wantPath: "checks/api/status",
+		},
+		{
+			name:     "status below min",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 99\n  }\n}\n",
+			wantCode: "L504",
+			wantPath: "checks/api/status",
+		},
+		{
+			name:     "status above max",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 600\n  }\n}\n",
+			wantCode: "L504",
+			wantPath: "checks/api/status",
+		},
+		{
+			name:     "unknown endpoint field",
+			src:      "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    unknown = 200\n  }\n}\n",
+			wantCode: "L503",
+			wantPath: "checks/api/unknown",
+		},
+		{
+			name:     "unknown top-level field",
+			src:      "@lkal \"0.1\"\nextra = 1\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n    status = 200\n  }\n}\n",
+			wantCode: "L503",
+			wantPath: "extra",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseConfig("test.lkal", []byte(tc.src))
+			if err == nil {
+				t.Fatal("expected validation error, got nil")
+			}
+			var errList *lkal.ErrorList
+			if !errors.As(err, &errList) {
+				t.Fatalf("expected *lkal.ErrorList, got %T: %v", err, err)
+			}
+			found := false
+			for _, e := range errList.Errors {
+				if e.Code == tc.wantCode && e.Path == tc.wantPath {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected error code=%s path=%q, got:\n%v", tc.wantCode, tc.wantPath, err)
+			}
+		})
+	}
+}
+
+func TestGoSideValidationRules(t *testing.T) {
+	// Rules that LKAL schema 0.3 cannot express remain enforced in Go:
+	// 1. Co-presence of url and status on non-empty endpoints (while allowing empty pruned records).
+	// 2. At least one non-empty endpoint after skipping pruned tombstones.
+	// 3. Full net/url.Parse validation (e.g., empty hostname with port).
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "partial endpoint missing status",
+			src:  "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://localhost/health\"\n  }\n}\n",
+		},
+		{
+			name: "partial endpoint missing url",
+			src:  "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    status = 200\n  }\n}\n",
+		},
+		{
+			name: "url empty hostname with port",
+			src:  "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {\n    url = \"http://:8080/health\"\n    status = 200\n  }\n}\n",
+		},
+		{
+			name: "only empty pruned endpoints",
+			src:  "@lkal \"0.1\"\nlocal {\n  timeout_ms = 2000\n}\nchecks {\n  api {}\n}\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := parseConfig("test.lkal", []byte(tc.src)); err == nil {
+				t.Fatal("expected rejection, got nil")
+			}
+		})
+	}
+
+	// Pruned empty record alongside an active endpoint must be accepted.
+	pruned := "@lkal \"0.1\"\nlocal {\n  timeout_ms = 1500\n}\nchecks {\n  api {\n    url = \"https://localhost:8443/health\"\n    status = 204\n  }\n  worker {}\n}\n"
+	cfg, err := parseConfig("pruned.lkal", []byte(pruned))
+	if err != nil {
+		t.Fatalf("pruned config should be accepted: %v", err)
+	}
+	if cfg.timeout != 1500*time.Millisecond || len(cfg.checks) != 1 || cfg.checks[0].name != "api" || cfg.checks[0].status != 204 {
+		t.Fatalf("unexpected parsed config: %+v", cfg)
 	}
 }
 

@@ -247,6 +247,14 @@ To check your own services (e.g., from a terminal or `cron`), edit `desired.lkal
   - Requests are sent sequentially in file order. Redirects (`3xx`) are **not** followed automatically so redirect responses themselves can be asserted. Response bodies are discarded (up to 4 KiB read).
 - **Trust Boundary Note:** `init` creates the sandbox directory, `state/`, and `locks/` with mode `0700` and configuration files with `0600`, recording absolute paths and the target file's `deviceId` in `host.json`. This example assumes a single local user manages the sandbox; for production trust boundaries and multi-actor/MCP operation, see [`docs/cli.md`](../../docs/cli.md).
 
+#### Consumer-Side Schema Validation (`config.schema.lkal`)
+
+`kisage` core stays strictly policy-free: it reconciles LKAL leaf paths without embedding application schemas or interpreting domain values. Instead, `kisage-healthcheck` acts as the consumer and validates `config.lkal` using LKAL's schema package (`github.com/Kaikei-e/LKAL/schema`):
+
+- [`config.schema.lkal`](config.schema.lkal) (`lkal-schema = "0.3"`) is embedded via `//go:embed`, compiled once with `schema.Compile`, and applied in `parseConfig` (`lkal.Parse` → `Validate` → typed extraction from `f.Data()`).
+- Structural, type, required-field, unknown-field, numeric-range, map-entry, and URL-pattern violations are reported directly as LKAL `L5xx` errors with source line/column, logical `path`, and `hint`.
+- Only constraints that LKAL schema 0.3 cannot express remain in Go: allowing empty `{}` endpoint records left behind by `kisage prune` while still requiring non-empty endpoints to set both `url` and `status` (and at least one active endpoint overall), plus full `net/url.Parse` host/port/escape validation.
+
 ### 4. Running Tests
 
 ```sh
@@ -256,7 +264,7 @@ go test -v ./examples/healthcheck/...
 Runs completely offline using local `httptest` servers and a real `kisage` file store:
 
 - **HTTP behavior (`TestHTTPResults`):** `204` success, `503` mismatch, redirect (`302`) observation and assertion, request timeout, and connection refusal.
-- **Consumer validation (`TestInvalidConfiguration`):** Out-of-range timeouts/statuses, wrong types, non-HTTP(S) schemes (`file://`), relative URLs, unknown fields, and unapplied/empty endpoint configs.
+- **Consumer validation (`TestInvalidConfiguration`, `TestEmbeddedSchemaCompiles`, `TestSchemaValidationErrors`, `TestGoSideValidationRules`):** Embedded schema compilation and canonical formatting, `L501`–`L505` code and `Error.Path` checks for every schema rule, and Go-side post-prune and `net/url.Parse` checks.
 - **End-to-end kisage lifecycle (`TestKisageLifecycle`):** Sandbox overwrite protection, read-only `plan`, initial `apply` convergence, idempotent re-apply, preserving `local/timeout_ms` and comments across updates, `apply` vs. `prune` retirement, `K401` out-of-scope rejection, and `K203` drift write suppression.
 
 ---
