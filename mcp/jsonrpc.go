@@ -13,7 +13,7 @@ const (
 	mcpProtocolVer            = "2025-11-25"
 	mcpModernProtocolVer      = "2026-07-28"
 	mcpServerName             = "kisage"
-	mcpServerVersion          = "0.1.2"
+	mcpServerVersion          = "0.2.0"
 	metaKeyProtocolVersion    = "io.modelcontextprotocol/protocolVersion"
 	metaKeyClientCapabilities = "io.modelcontextprotocol/clientCapabilities"
 	metaKeyServerInfo         = "io.modelcontextprotocol/serverInfo"
