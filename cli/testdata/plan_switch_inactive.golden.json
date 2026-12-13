@@ -1,0 +1,229 @@
+{
+  "schemaVersion": "1",
+  "mode": "Plan",
+  "resource": "res-app",
+  "declarationDigest": "sha256:b1060ec8a7094c56bdddac7080a84a6719be86d2d5248ae0610de43d221a2eff",
+  "schema": {
+    "id": "kisage/test/service",
+    "version": "1.2.0"
+  },
+  "conditionalOnRecovery": false,
+  "recovery": {
+    "status": "NoOp",
+    "requiresStabilize": false,
+    "persisted": false,
+    "persistedCount": 0,
+    "unresolvedCount": 0,
+    "candidates": [],
+    "unresolved": [],
+    "diagnostics": []
+  },
+  "plans": {
+    "apply": {
+      "normalExecution": {
+        "status": "Planned",
+        "allOrNothingSuppressed": false,
+        "suppressedCount": 0,
+        "environmentOpsCount": 2,
+        "metadataCandidatesCount": 0,
+        "deferredCount": 1,
+        "intentSaved": false,
+        "contractViolation": false,
+        "quarantined": false,
+        "environmentPossiblyModified": false,
+        "storeOutcomeUnknown": false,
+        "appliedEnvCount": 0,
+        "committedMetadataCount": 0,
+        "remainingPendingCount": 0,
+        "inactiveVariantFields": [
+          "/service/http_port"
+        ],
+        "diagnostics": [
+          {
+            "code": "K604",
+            "path": "/service/http_port",
+            "reason": "retired Origin=Created leaf /service/http_port remains in environment and requires prune for deletion",
+            "nextAction": "prune"
+          },
+          {
+            "code": "K605",
+            "path": "/service/http_port",
+            "reason": "inactive-variant leaf /service/http_port is tolerated during apply pending prune",
+            "nextAction": "prune"
+          }
+        ]
+      },
+      "pathResults": [
+        {
+          "path": "/service/grpc_addr",
+          "membership": "Declared",
+          "stateClass": "DeclaredSet",
+          "selection": "Candidate",
+          "decision": "Authorized",
+          "action": "Set",
+          "requiredPermissions": "Set+Own",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Absent",
+          "desiredValue": "\"127.0.0.1:9000\""
+        },
+        {
+          "path": "/service/http_port",
+          "membership": "RetiredCreated",
+          "stateClass": "RetiredCreatedPrunable",
+          "selection": "Deferred",
+          "decision": "Deferred",
+          "action": "Delete",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "primaryCode": "K604",
+          "diagnostics": [
+            {
+              "code": "K604",
+              "path": "/service/http_port",
+              "reason": "retired Origin=Created leaf /service/http_port remains in environment and requires prune for deletion",
+              "nextAction": "prune"
+            }
+          ],
+          "observed": "Present(Leaf(8080))"
+        },
+        {
+          "path": "/service/mode",
+          "membership": "Declared",
+          "stateClass": "DeclaredSet",
+          "selection": "Candidate",
+          "decision": "Authorized",
+          "action": "Set",
+          "requiredPermissions": "Set+Own",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Present(Leaf(http))",
+          "desiredValue": ".grpc"
+        }
+      ],
+      "summary": {
+        "execution": "Planned",
+        "counts": {
+          "recoveredPersisted": 0,
+          "recoveryUnresolved": 0,
+          "environmentApplied": 0,
+          "metadataCommitted": 0,
+          "remainingPending": 0,
+          "environmentPossiblyModified": false,
+          "suppressed": 0,
+          "deferred": 1,
+          "pruneRequired": 1,
+          "conflicts": 0,
+          "observationUnavailable": 0,
+          "policyDenied": 0
+        },
+        "diagnostics": [
+          {
+            "code": "K604",
+            "path": "/service/http_port",
+            "reason": "retired Origin=Created leaf /service/http_port remains in environment and requires prune for deletion",
+            "nextAction": "prune"
+          },
+          {
+            "code": "K605",
+            "path": "/service/http_port",
+            "reason": "inactive-variant leaf /service/http_port is tolerated during apply pending prune",
+            "nextAction": "prune"
+          }
+        ]
+      }
+    },
+    "prune": {
+      "normalExecution": {
+        "status": "Blocked",
+        "allOrNothingSuppressed": true,
+        "suppressedCount": 1,
+        "environmentOpsCount": 0,
+        "metadataCandidatesCount": 0,
+        "deferredCount": 2,
+        "intentSaved": false,
+        "contractViolation": false,
+        "quarantined": false,
+        "environmentPossiblyModified": false,
+        "storeOutcomeUnknown": false,
+        "appliedEnvCount": 0,
+        "committedMetadataCount": 0,
+        "remainingPendingCount": 0,
+        "diagnostics": [
+          {
+            "code": "K104",
+            "path": "/service/http_port",
+            "reason": "[L502] missing required field",
+            "nextAction": "add http_port"
+          }
+        ]
+      },
+      "pathResults": [
+        {
+          "path": "/service/grpc_addr",
+          "membership": "Declared",
+          "stateClass": "DeclaredSet",
+          "selection": "Deferred",
+          "decision": "Deferred",
+          "action": "Set",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Absent",
+          "desiredValue": "\"127.0.0.1:9000\""
+        },
+        {
+          "path": "/service/http_port",
+          "membership": "RetiredCreated",
+          "stateClass": "RetiredCreatedPrunable",
+          "selection": "Candidate",
+          "decision": "Suppressed",
+          "action": "Delete",
+          "requiredPermissions": "Delete+Own",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Present(Leaf(8080))"
+        },
+        {
+          "path": "/service/mode",
+          "membership": "Declared",
+          "stateClass": "DeclaredSet",
+          "selection": "Deferred",
+          "decision": "Deferred",
+          "action": "Set",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Present(Leaf(http))",
+          "desiredValue": ".grpc"
+        }
+      ],
+      "summary": {
+        "execution": "Blocked",
+        "counts": {
+          "recoveredPersisted": 0,
+          "recoveryUnresolved": 0,
+          "environmentApplied": 0,
+          "metadataCommitted": 0,
+          "remainingPending": 0,
+          "environmentPossiblyModified": false,
+          "suppressed": 1,
+          "deferred": 2,
+          "pruneRequired": 0,
+          "conflicts": 0,
+          "observationUnavailable": 0,
+          "policyDenied": 0
+        },
+        "diagnostics": [
+          {
+            "code": "K104",
+            "path": "/service/http_port",
+            "reason": "[L502] missing required field",
+            "nextAction": "add http_port"
+          }
+        ]
+      }
+    }
+  },
+  "summary": {
+    "execution": "Blocked",
+    "convergence": "NotConverged"
+  }
+}

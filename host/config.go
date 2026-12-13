@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 
+	"github.com/Kaikei-e/LKAL/schema"
 	"github.com/Kaikei-e/kisage/cli"
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/ownership"
@@ -17,6 +19,8 @@ import (
 	"github.com/Kaikei-e/kisage/provider"
 	"github.com/Kaikei-e/kisage/scope"
 )
+
+const nextActionFixSchemaFile = "fix the schema file referenced by host configuration schemaFile"
 
 // Config is host policy, never part of an LKAL declaration or MCP arguments.
 // One runtime serializes all its resources through one store and lock directory.
@@ -35,6 +39,7 @@ type ResourceConfig struct {
 	TargetPath      string               `json:"targetPath"`
 	DeviceID        uint64               `json:"deviceId"`
 	DeclarationFile string               `json:"declarationFile"`
+	SchemaFile      string               `json:"schemaFile,omitempty"`
 	Scope           []RuleConfig         `json:"scope"`
 }
 
@@ -48,8 +53,13 @@ type RuleConfig struct {
 // The host must also protect ancestor directories and the configuration path's
 // injection source; Unix mode checks cannot isolate callers sharing its UID.
 func LoadConfig(path string) (*Config, error) {
+	cfg, _, err := loadConfigWithIdentity(path)
+	return cfg, err
+}
+
+func loadConfigWithIdentity(path string) (*Config, ownership.PhysicalIdentity, error) {
 	if err := absolutePath(path); err != nil {
-		return nil, err
+		return nil, ownership.PhysicalIdentity{}, err
 	}
 	meta, raw, err := provider.InspectLocalFile(filepath.Dir(path), path)
 	if err != nil {
@@ -57,47 +67,55 @@ func LoadConfig(path string) (*Config, error) {
 		var diag model.Diagnostic
 		if errors.As(err, &diag) {
 			diag.Reason = fmt.Sprintf("failed to open host configuration %q: %s (path comes from KISAGE_HOST_CONFIG, default /etc/kisage/host.json)", path, diag.Reason)
-			return nil, diag
+			return nil, ownership.PhysicalIdentity{}, diag
 		}
-		return nil, fmt.Errorf("failed to open host configuration %q: %w (path comes from KISAGE_HOST_CONFIG, default /etc/kisage/host.json)", path, err)
+		return nil, ownership.PhysicalIdentity{}, fmt.Errorf("failed to open host configuration %q: %w (path comes from KISAGE_HOST_CONFIG, default /etc/kisage/host.json)", path, err)
 	}
 	if err := provider.ValidateLocalFilesystemMagic(meta.FilesystemMagic); err != nil {
-		return nil, err
+		return nil, ownership.PhysicalIdentity{}, err
 	}
 	if meta.Physical.LinkCount != 1 || meta.Mode.Perm()&0o077 != 0 ||
 		(meta.UID != uint32(os.Geteuid()) && meta.UID != 0) || meta.ParentWritableOther || len(meta.UnsupportedXattrs) > 0 {
-		return nil, fmt.Errorf("host configuration must be an owner-only regular file owned by root or the runtime in a protected directory")
+		return nil, ownership.PhysicalIdentity{}, fmt.Errorf("host configuration must be an owner-only regular file owned by root or the runtime in a protected directory")
 	}
 	var cfg Config
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
-		return nil, err
+		return nil, ownership.PhysicalIdentity{}, err
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, fmt.Errorf("trailing host configuration data")
+		return nil, ownership.PhysicalIdentity{}, fmt.Errorf("trailing host configuration data")
 	}
 	if cfg.Version != 1 {
-		return nil, fmt.Errorf("unsupported host configuration version %d", cfg.Version)
+		return nil, ownership.PhysicalIdentity{}, fmt.Errorf("unsupported host configuration version %d", cfg.Version)
 	}
 	if err := ownership.ValidateActorID(cfg.Actor); err != nil {
-		return nil, err
+		return nil, ownership.PhysicalIdentity{}, err
 	}
 	if err := ownership.ValidateStoreID(cfg.StoreID); err != nil {
-		return nil, err
+		return nil, ownership.PhysicalIdentity{}, err
 	}
 	for _, p := range []string{cfg.StoreDirectory, cfg.LockDirectory} {
 		if err := absolutePath(p); err != nil {
-			return nil, err
+			return nil, ownership.PhysicalIdentity{}, err
 		}
 	}
 	if cfg.StoreDirectory == cfg.LockDirectory {
-		return nil, fmt.Errorf("host configuration StoreDirectory and LockDirectory must be distinct")
+		return nil, ownership.PhysicalIdentity{}, fmt.Errorf("host configuration StoreDirectory and LockDirectory must be distinct")
 	}
 	if len(cfg.Resources) == 0 {
-		return nil, fmt.Errorf("host configuration requires at least one resource")
+		return nil, ownership.PhysicalIdentity{}, fmt.Errorf("host configuration requires at least one resource")
 	}
-	return &cfg, nil
+	for _, r := range cfg.Resources {
+		if r.SchemaFile == "" {
+			continue
+		}
+		if err := validateSchemaFilePath(r.SchemaFile, path, cfg.Resources); err != nil {
+			return nil, ownership.PhysicalIdentity{}, err
+		}
+	}
+	return &cfg, meta.Physical, nil
 }
 
 // Runtime owns the repository handle used by all invocations in a process.
@@ -150,13 +168,24 @@ func InitializeStore(configPath string) error {
 	return repo.Close()
 }
 
+type fileIdentity struct {
+	path     string
+	physical ownership.PhysicalIdentity
+}
+
+type inspectedSchema struct {
+	raw      []byte
+	physical ownership.PhysicalIdentity
+}
+
 func prepare(path string) (*Config, *ownership.ResourceRegistry, []cli.DeclarationBinding, *provider.FileLockManager, error) {
-	cfg, err := LoadConfig(path)
+	cfg, hostPhys, err := loadConfigWithIdentity(path)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 	var resources []ownership.ResourceBinding
 	var bindings []cli.DeclarationBinding
+	hasSchema := false
 	for _, r := range cfg.Resources {
 		physical, err := provider.InspectPhysicalIdentity(r.TargetPath)
 		if err != nil {
@@ -175,6 +204,60 @@ func prepare(path string) (*Config, *ownership.ResourceRegistry, []cli.Declarati
 			return nil, nil, nil, nil, err
 		}
 		bindings = append(bindings, binding)
+		if r.SchemaFile != "" {
+			hasSchema = true
+		}
+	}
+	if hasSchema {
+		inspectedByPath := make(map[string]inspectedSchema)
+		for _, r := range cfg.Resources {
+			if r.SchemaFile == "" {
+				continue
+			}
+			if _, ok := inspectedByPath[r.SchemaFile]; ok {
+				continue
+			}
+			raw, schemaPhys, err := inspectSchemaFile(r.SchemaFile)
+			if err != nil {
+				return nil, nil, nil, nil, err
+			}
+			inspectedByPath[r.SchemaFile] = inspectedSchema{raw: raw, physical: schemaPhys}
+		}
+		declIdentities := make([]fileIdentity, 0, len(cfg.Resources))
+		for _, r := range cfg.Resources {
+			declPhys, err := provider.InspectPhysicalIdentity(r.DeclarationFile)
+			if err != nil {
+				if errors.Is(err, syscall.ENOENT) {
+					continue
+				}
+				return nil, nil, nil, nil, err
+			}
+			declIdentities = append(declIdentities, fileIdentity{path: r.DeclarationFile, physical: declPhys})
+		}
+		for _, r := range cfg.Resources {
+			if r.SchemaFile == "" {
+				continue
+			}
+			schemaPhys := inspectedByPath[r.SchemaFile].physical
+			if err := validateSchemaPhysicalDistinctness(r.SchemaFile, schemaPhys, path, hostPhys, resources, declIdentities); err != nil {
+				return nil, nil, nil, nil, err
+			}
+		}
+		compiledByPath := make(map[string]*schema.Schema, len(inspectedByPath))
+		for i, r := range cfg.Resources {
+			if r.SchemaFile == "" {
+				continue
+			}
+			compiled, ok := compiledByPath[r.SchemaFile]
+			if !ok {
+				compiled, err = compileSchema(r.SchemaFile, inspectedByPath[r.SchemaFile].raw)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				compiledByPath[r.SchemaFile] = compiled
+			}
+			bindings[i].Schema = compiled
+		}
 	}
 	reg, err := ownership.NewResourceRegistry(resources...)
 	if err != nil {
@@ -241,4 +324,121 @@ func absolutePath(path string) error {
 		return fmt.Errorf("host paths must be clean absolute paths: %q", path)
 	}
 	return nil
+}
+
+type schemaReadError struct {
+	msg   string
+	cause error
+}
+
+func (e schemaReadError) Error() string { return e.msg }
+func (e schemaReadError) Unwrap() error { return e.cause }
+
+func validateSchemaFilePath(schemaPath, configPath string, resources []ResourceConfig) error {
+	if err := absolutePath(schemaPath); err != nil {
+		return schemaCompileError(schemaPath, err)
+	}
+	cleanSchema := filepath.Clean(schemaPath)
+	if configPath != "" && cleanSchema == filepath.Clean(configPath) {
+		return schemaCompileError(schemaPath, fmt.Errorf("schemaFile must be distinct from host configuration %q", configPath))
+	}
+	for _, r := range resources {
+		if r.TargetPath != "" && cleanSchema == filepath.Clean(r.TargetPath) {
+			return schemaCompileError(schemaPath, fmt.Errorf("schemaFile must be distinct from targetPath %q", r.TargetPath))
+		}
+		if r.DeclarationFile != "" && cleanSchema == filepath.Clean(r.DeclarationFile) {
+			return schemaCompileError(schemaPath, fmt.Errorf("schemaFile must be distinct from declarationFile %q", r.DeclarationFile))
+		}
+	}
+	return nil
+}
+
+func validateSchemaPhysicalDistinctness(
+	schemaPath string,
+	schemaPhys ownership.PhysicalIdentity,
+	configPath string,
+	hostPhys ownership.PhysicalIdentity,
+	resources []ownership.ResourceBinding,
+	declarations []fileIdentity,
+) error {
+	cleanSchema := filepath.Clean(schemaPath)
+	if (configPath != "" && cleanSchema == filepath.Clean(configPath)) || schemaPhys.SamePhysicalFile(hostPhys) {
+		return schemaCompileError(schemaPath, fmt.Errorf("schema file must be distinct from host configuration %q", configPath))
+	}
+	for _, rb := range resources {
+		if (rb.TargetPath != "" && cleanSchema == filepath.Clean(rb.TargetPath)) || schemaPhys.SamePhysicalFile(rb.Physical) {
+			return schemaCompileError(schemaPath, fmt.Errorf("schema file must be distinct from target file %q", rb.TargetPath))
+		}
+	}
+	for _, decl := range declarations {
+		if (decl.path != "" && cleanSchema == filepath.Clean(decl.path)) || schemaPhys.SamePhysicalFile(decl.physical) {
+			return schemaCompileError(schemaPath, fmt.Errorf("schema file must be distinct from declaration file %q", decl.path))
+		}
+	}
+	return nil
+}
+
+func inspectSchemaFile(schemaPath string) ([]byte, ownership.PhysicalIdentity, error) {
+	if err := absolutePath(schemaPath); err != nil {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, err)
+	}
+	meta, raw, err := provider.InspectLocalFile(filepath.Dir(schemaPath), schemaPath)
+	if err != nil {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, err)
+	}
+	if err := provider.ValidateLocalFilesystemMagic(meta.FilesystemMagic); err != nil {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, err)
+	}
+	if !meta.Mode.IsRegular() {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, fmt.Errorf("must be a regular file (mode=%v)", meta.Mode))
+	}
+	if meta.Physical.LinkCount != 1 {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, fmt.Errorf("must not have multiple hardlinks (nlink=%d)", meta.Physical.LinkCount))
+	}
+	if meta.Mode.Perm()&0o022 != 0 {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, fmt.Errorf("must not be group/world-writable (mode=%04o)", meta.Mode.Perm()))
+	}
+	if meta.UID != uint32(os.Geteuid()) && meta.UID != 0 {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, fmt.Errorf("must be owned by root or the runtime euid (uid=%d)", meta.UID))
+	}
+	if meta.ParentWritableOther {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, fmt.Errorf("resides in a group/world-writable directory"))
+	}
+	if len(meta.UnsupportedXattrs) > 0 {
+		return nil, ownership.PhysicalIdentity{}, schemaCompileError(schemaPath, fmt.Errorf("has unsupported extended attributes %v", meta.UnsupportedXattrs))
+	}
+	return raw, meta.Physical, nil
+}
+
+func compileSchema(schemaPath string, raw []byte) (*schema.Schema, error) {
+	compiled, err := schema.Compile(schemaPath, raw)
+	if err != nil {
+		return nil, model.DiagnosticsFromLKAL(model.CodeSchemaCompileError, err, nextActionFixSchemaFile)
+	}
+	return compiled, nil
+}
+
+// schemaCompileError converts read and policy failures into K103 so CLI exit
+// classification treats host schema failures as execution errors (exit 1), not
+// caller usage errors (exit 64).
+func schemaCompileError(schemaPath string, err error) error {
+	var diag model.Diagnostic
+	if errors.As(err, &diag) {
+		return model.DiagnosticsFromLKAL(
+			model.CodeSchemaCompileError,
+			schemaReadError{
+				msg:   fmt.Sprintf("failed to load schema file %q: %s", schemaPath, diag.Reason),
+				cause: diag.Cause,
+			},
+			nextActionFixSchemaFile,
+		)
+	}
+	return model.DiagnosticsFromLKAL(
+		model.CodeSchemaCompileError,
+		schemaReadError{
+			msg:   fmt.Sprintf("failed to load schema file %q: %v", schemaPath, err),
+			cause: err,
+		},
+		nextActionFixSchemaFile,
+	)
 }

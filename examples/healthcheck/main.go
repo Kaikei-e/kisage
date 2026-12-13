@@ -2,6 +2,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"fmt"
 	"io"
@@ -11,7 +12,21 @@ import (
 	"time"
 
 	lkal "github.com/Kaikei-e/LKAL"
+	"github.com/Kaikei-e/LKAL/schema"
 )
+
+//go:embed config.schema.lkal
+var configSchemaSource []byte
+
+var configSchema = mustCompileConfigSchema()
+
+func mustCompileConfigSchema() *schema.Schema {
+	s, err := schema.Compile("config.schema.lkal", configSchemaSource)
+	if err != nil {
+		panic(fmt.Sprintf("compile embedded config.schema.lkal: %v", err))
+	}
+	return s
+}
 
 type endpoint struct {
 	name   string
@@ -100,18 +115,25 @@ func parseConfig(name string, raw []byte) (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	timeoutValue, err := f.Get("local/timeout_ms")
-	timeout, ok := timeoutValue.(lkal.Int)
-	if err != nil || !ok || timeout < 1 || timeout > 60000 {
-		return config{}, fmt.Errorf("local/timeout_ms must be an integer from 1 to 60000")
+	if err := configSchema.Validate(f); err != nil {
+		return config{}, err
 	}
-	value, err := f.Get("checks")
-	record, ok := value.(lkal.Record)
-	if err != nil || !ok || len(record.Fields) == 0 {
-		return config{}, fmt.Errorf("checks must contain at least one endpoint; apply desired.lkal with kisage first")
+	root := f.Data()
+	localRec, ok := recordField(root, "local")
+	if !ok {
+		return config{}, fmt.Errorf("local must be a record")
+	}
+	timeoutVal, ok := fieldValue(localRec, "timeout_ms")
+	timeout, okTimeout := timeoutVal.(lkal.Int)
+	if !ok || !okTimeout {
+		return config{}, fmt.Errorf("local/timeout_ms must be an integer")
+	}
+	checksRec, ok := recordField(root, "checks")
+	if !ok {
+		return config{}, fmt.Errorf("checks must be a record")
 	}
 	cfg := config{timeout: time.Duration(timeout) * time.Millisecond}
-	for _, field := range record.Fields {
+	for _, field := range checksRec.Fields {
 		rec, ok := field.Value.(lkal.Record)
 		if !ok {
 			return config{}, fmt.Errorf("checks/%s must be a record with url and status", field.Key)
@@ -120,24 +142,20 @@ func parseConfig(name string, raw []byte) (config, error) {
 			// kisage prunes leaf paths and leaves emptied ancestor records intact.
 			continue
 		}
-		var target lkal.String
-		var status lkal.Int
-		for _, setting := range rec.Fields {
-			switch setting.Key {
-			case "url":
-				target, _ = setting.Value.(lkal.String)
-			case "status":
-				status, _ = setting.Value.(lkal.Int)
-			default:
-				return config{}, fmt.Errorf("checks/%s: unknown setting %q", field.Key, setting.Key)
-			}
+		urlVal, hasURL := fieldValue(rec, "url")
+		statusVal, hasStatus := fieldValue(rec, "status")
+		target, okURL := urlVal.(lkal.String)
+		status, okStatus := statusVal.(lkal.Int)
+		if !hasURL || !okURL {
+			return config{}, fmt.Errorf("checks/%s/url must be an absolute HTTP(S) URL", field.Key)
 		}
+		if !hasStatus || !okStatus {
+			return config{}, fmt.Errorf("checks/%s/status must be an integer from 100 to 599", field.Key)
+		}
+		// Full RFC 3986 parsing (host, port, percent-escapes) stays in Go beyond the schema pattern.
 		u, err := url.Parse(string(target))
 		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return config{}, fmt.Errorf("checks/%s/url must be an absolute HTTP(S) URL", field.Key)
-		}
-		if status < 100 || status > 599 {
-			return config{}, fmt.Errorf("checks/%s/status must be an integer from 100 to 599", field.Key)
 		}
 		cfg.checks = append(cfg.checks, endpoint{field.Key, string(target), int(status)})
 	}
@@ -145,6 +163,24 @@ func parseConfig(name string, raw []byte) (config, error) {
 		return config{}, fmt.Errorf("checks must contain at least one endpoint; apply desired.lkal with kisage first")
 	}
 	return cfg, nil
+}
+
+func fieldValue(rec lkal.Record, key string) (lkal.Value, bool) {
+	for _, f := range rec.Fields {
+		if f.Key == key {
+			return f.Value, true
+		}
+	}
+	return nil, false
+}
+
+func recordField(rec lkal.Record, key string) (lkal.Record, bool) {
+	v, ok := fieldValue(rec, key)
+	if !ok {
+		return lkal.Record{}, false
+	}
+	child, ok := v.(lkal.Record)
+	return child, ok
 }
 
 func check(cfg config, stdout io.Writer) int {

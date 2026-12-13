@@ -13,6 +13,12 @@ const (
 	ModeNameRelease = "Release"
 )
 
+// SchemaView identifies the host-bound LKAL schema active for a resource (ADR 0006).
+type SchemaView struct {
+	ID      string `json:"id,omitempty"`
+	Version string `json:"version,omitempty"`
+}
+
 // DiagnosticView represents an item in `diagnostics[]` sorted by path and code order (ADR 0005 §2).
 type DiagnosticView struct {
 	Code       string `json:"code"`
@@ -69,6 +75,7 @@ type NormalExecutionView struct {
 	AppliedEnvCount             int              `json:"appliedEnvCount"`
 	CommittedMetadataCount      int              `json:"committedMetadataCount"`
 	RemainingPendingCount       int              `json:"remainingPendingCount"`
+	InactiveVariantFields       []string         `json:"inactiveVariantFields,omitempty"`
 	Diagnostics                 []DiagnosticView `json:"diagnostics"`
 }
 
@@ -144,6 +151,7 @@ type PlanDocument struct {
 	Mode                  string             `json:"mode"`
 	Resource              string             `json:"resource"`
 	DeclarationDigest     string             `json:"declarationDigest"`
+	Schema                *SchemaView        `json:"schema,omitempty"`
 	ConditionalOnRecovery bool               `json:"conditionalOnRecovery"`
 	Recovery              RecoveryView       `json:"recovery"`
 	Plans                 DualModePlansView  `json:"plans"`
@@ -162,6 +170,8 @@ type ExplanationView struct {
 	OwnerRevision      uint64         `json:"ownerRevision"`
 	ConditionToken     string         `json:"conditionToken,omitempty"`
 	GrantedPermissions string         `json:"grantedPermissions"`
+	InactiveVariant    bool           `json:"inactiveVariant,omitempty"`
+	SchemaDefault      string         `json:"schemaDefault,omitempty"`
 	Apply              PathResultView `json:"apply"`
 	Prune              PathResultView `json:"prune"`
 	ApplyExecution     string         `json:"applyExecution"`
@@ -185,6 +195,7 @@ type CommandDocument struct {
 	Mode              string              `json:"mode"`
 	Resource          string              `json:"resource"`
 	DeclarationDigest string              `json:"declarationDigest"`
+	Schema            *SchemaView         `json:"schema,omitempty"`
 	Recovery          RecoveryView        `json:"recovery"`
 	NormalExecution   NormalExecutionView `json:"normalExecution"`
 	PathResults       []PathResultView    `json:"pathResults"`

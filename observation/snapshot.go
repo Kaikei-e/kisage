@@ -12,13 +12,16 @@ import (
 type snapshotEntry struct {
 	path     model.Path
 	observed Observed
+	order    uint64
 }
 
 // Snapshot stores path observations o(p) for a target resource.
 // Any path not explicitly recorded in Snapshot returns Unknown when queried via Get,
 // enforcing ADR 0001 §3 (missing observations must never default to Absent).
 type Snapshot struct {
-	byKey map[string]snapshotEntry
+	byKey     map[string]snapshotEntry
+	nextOrder uint64
+	wholeFile bool
 }
 
 // NewSnapshot creates an empty observation Snapshot.
@@ -33,11 +36,16 @@ func (s *Snapshot) Clone() *Snapshot {
 	if s == nil {
 		return nil
 	}
-	out := NewSnapshot()
+	out := &Snapshot{
+		byKey:     make(map[string]snapshotEntry, len(s.byKey)),
+		nextOrder: s.nextOrder,
+		wholeFile: s.wholeFile,
+	}
 	for k, entry := range s.byKey {
 		out.byKey[k] = snapshotEntry{
 			path:     entry.path.Clone(),
 			observed: normalizeObserved(entry.observed),
+			order:    entry.order,
 		}
 	}
 	return out
@@ -52,9 +60,25 @@ func (s *Snapshot) Set(p model.Path, obs Observed) {
 	if s.byKey == nil {
 		s.byKey = make(map[string]snapshotEntry)
 	}
-	s.byKey[p.String()] = snapshotEntry{
+	norm := normalizeObserved(obs)
+	key := p.String()
+	var ord uint64
+	if existing, ok := s.byKey[key]; ok {
+		ord = existing.order
+		if !existing.observed.Equal(norm) {
+			s.wholeFile = false
+		}
+	} else {
+		s.nextOrder++
+		ord = s.nextOrder
+		if !norm.IsAbsent() {
+			s.wholeFile = false
+		}
+	}
+	s.byKey[key] = snapshotEntry{
 		path:     p.Clone(),
-		observed: normalizeObserved(obs),
+		observed: norm,
+		order:    ord,
 	}
 }
 
@@ -119,17 +143,21 @@ func ObserveFile(f *lkal.File, queryPaths ...model.Path) (*Snapshot, error) {
 // does not exist in rec, it is explicitly recorded as Absent.
 func ObserveRecord(rec lkal.Record, queryPaths ...model.Path) *Snapshot {
 	snap := NewSnapshot()
-	for _, entry := range collectRecordObservations(rec, nil) {
+	entries, complete := collectRecordObservations(rec, nil)
+	for _, entry := range entries {
 		snap.Set(entry.path, entry.observed)
 	}
 	markAbsentQueryPaths(snap, queryPaths)
+	snap.wholeFile = complete
 	return snap
 }
 
-func collectRecordObservations(rec lkal.Record, prefix model.Path) []snapshotEntry {
+func collectRecordObservations(rec lkal.Record, prefix model.Path) ([]snapshotEntry, bool) {
 	var out []snapshotEntry
+	complete := true
 	for _, field := range rec.Fields {
 		if !utf8.ValidString(field.Key) {
+			complete = false
 			continue
 		}
 		childPath := prefix.Append(field.Key)
@@ -137,9 +165,13 @@ func collectRecordObservations(rec lkal.Record, prefix model.Path) []snapshotEnt
 		// entries at or below childPath so a Leaf/Opaque overwrite cannot leave stale
 		// descendant entries in the Snapshot.
 		out = purgePathAndDescendants(out, childPath)
-		out = append(out, observeRecordField(field.Value, childPath)...)
+		entries, childComplete := observeRecordField(field.Value, childPath)
+		if !childComplete {
+			complete = false
+		}
+		out = append(out, entries...)
 	}
-	return out
+	return out, complete
 }
 
 func purgePathAndDescendants(entries []snapshotEntry, p model.Path) []snapshotEntry {
@@ -156,36 +188,37 @@ func purgePathAndDescendants(entries []snapshotEntry, p model.Path) []snapshotEn
 	return filtered
 }
 
-func observeRecordField(val lkal.Value, path model.Path) []snapshotEntry {
+func observeRecordField(val lkal.Value, path model.Path) ([]snapshotEntry, bool) {
 	if len(path)-1 > model.MaxLKALBlockDepth {
 		return []snapshotEntry{{
 			path:     path,
 			observed: PresentObserved(OpaqueNodeWithWitness("nest blocks at most 1000 levels deep", "depth-exceeded")),
-		}}
+		}}, true
 	}
 	if val == nil {
 		return []snapshotEntry{{
 			path:     path,
 			observed: PresentObserved(OpaqueNodeWithWitness("nil value in target record", "nil")),
-		}}
+		}}, true
 	}
 	if subRec, ok := val.(lkal.Record); ok {
 		// Observed empty Records in the target environment are valid Present(Record)
 		// nodes and must not trigger K102 (ADR 0001 §2, Counterexamples #47 and #32).
 		entries := []snapshotEntry{{path: path, observed: PresentRecord()}}
-		return append(entries, collectRecordObservations(subRec, path)...)
+		childEntries, complete := collectRecordObservations(subRec, path)
+		return append(entries, childEntries...), complete
 	}
 	normVal, reason := model.ValidateAndNormalizeLeaf(val)
 	if reason != "" {
 		return []snapshotEntry{{
 			path:     path,
 			observed: PresentObserved(OpaqueNodeWithWitness(reason, buildOpaqueValueWitness(val, 0))),
-		}}
+		}}, true
 	}
 	return []snapshotEntry{{
 		path:     path,
 		observed: PresentObserved(Node{kind: NodeLeaf, leaf: normVal}),
-	}}
+	}}, true
 }
 
 func buildOpaqueValueWitness(val lkal.Value, depth int) string {

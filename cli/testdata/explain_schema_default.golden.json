@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "1",
+  "mode": "Explain",
+  "resource": "res-app",
+  "declarationDigest": "sha256:b1060ec8a7094c56bdddac7080a84a6719be86d2d5248ae0610de43d221a2eff",
+  "schema": {
+    "id": "kisage/test/service",
+    "version": "1.2.0"
+  },
+  "recovery": {
+    "status": "NoOp",
+    "requiresStabilize": false,
+    "persisted": false,
+    "persistedCount": 0,
+    "unresolvedCount": 0,
+    "candidates": [],
+    "unresolved": [],
+    "diagnostics": []
+  },
+  "normalExecution": {
+    "status": "Planned",
+    "allOrNothingSuppressed": false,
+    "suppressedCount": 0,
+    "environmentOpsCount": 0,
+    "metadataCandidatesCount": 0,
+    "deferredCount": 0,
+    "intentSaved": false,
+    "contractViolation": false,
+    "quarantined": false,
+    "environmentPossiblyModified": false,
+    "storeOutcomeUnknown": false,
+    "appliedEnvCount": 0,
+    "committedMetadataCount": 0,
+    "remainingPendingCount": 0,
+    "diagnostics": [
+      {
+        "code": "K604",
+        "path": "/service/http_port",
+        "reason": "retired Origin=Created leaf /service/http_port remains in environment and requires prune for deletion",
+        "nextAction": "prune"
+      }
+    ]
+  },
+  "pathResults": [
+    {
+      "path": "/service/timeout",
+      "membership": "InvalidMembership",
+      "stateClass": "InvalidStateClass",
+      "selection": "NoOp",
+      "decision": "NoOp",
+      "grantedPermissions": "Set+Delete+Own+Resolve",
+      "diagnostics": []
+    },
+    {
+      "path": "/service/timeout",
+      "membership": "InvalidMembership",
+      "stateClass": "InvalidStateClass",
+      "selection": "NoOp",
+      "decision": "NoOp",
+      "grantedPermissions": "Set+Delete+Own+Resolve",
+      "diagnostics": []
+    }
+  ],
+  "explanation": {
+    "path": "/service/timeout",
+    "declared": false,
+    "observed": "Absent",
+    "hasPending": false,
+    "ownerRevision": 0,
+    "conditionToken": "ksg-tok-v1:92479088b4710061805a426b7a13325a5e3278e6a927be68dfce92a54e98ba44",
+    "grantedPermissions": "Set+Delete+Own+Resolve",
+    "schemaDefault": "30",
+    "apply": {
+      "path": "/service/timeout",
+      "membership": "InvalidMembership",
+      "stateClass": "InvalidStateClass",
+      "selection": "NoOp",
+      "decision": "NoOp",
+      "grantedPermissions": "Set+Delete+Own+Resolve",
+      "diagnostics": []
+    },
+    "prune": {
+      "path": "/service/timeout",
+      "membership": "InvalidMembership",
+      "stateClass": "InvalidStateClass",
+      "selection": "NoOp",
+      "decision": "NoOp",
+      "grantedPermissions": "Set+Delete+Own+Resolve",
+      "diagnostics": []
+    },
+    "applyExecution": "Planned",
+    "pruneExecution": "Planned"
+  },
+  "summary": {
+    "execution": "Planned",
+    "convergence": "NotConverged",
+    "counts": {
+      "recoveredPersisted": 0,
+      "recoveryUnresolved": 0,
+      "environmentApplied": 0,
+      "metadataCommitted": 0,
+      "remainingPending": 0,
+      "environmentPossiblyModified": false,
+      "suppressed": 0,
+      "deferred": 0,
+      "pruneRequired": 1,
+      "conflicts": 0,
+      "observationUnavailable": 0,
+      "policyDenied": 0
+    },
+    "diagnostics": [
+      {
+        "code": "K604",
+        "path": "/service/http_port",
+        "reason": "retired Origin=Created leaf /service/http_port remains in environment and requires prune for deletion",
+        "nextAction": "prune"
+      }
+    ]
+  }
+}

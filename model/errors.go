@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// DiagnosticCode identifies a normative kisage diagnostic or error code (ADR 0001–0005).
+// DiagnosticCode identifies a normative kisage diagnostic or error code (ADR 0001–0006).
 type DiagnosticCode string
 
 const (
@@ -13,6 +13,10 @@ const (
 	CodeInvalidInput DiagnosticCode = "K101"
 	// CodeEmptyRecordNotSupported rejects non-root empty Records in declarations (ADR 0001 §2).
 	CodeEmptyRecordNotSupported DiagnosticCode = "K102"
+	// CodeSchemaCompileError indicates a host-bound LKAL schema failed to read, parse, or compile (ADR 0006).
+	CodeSchemaCompileError DiagnosticCode = "K103"
+	// CodeSchemaViolation indicates a declaration or candidate target document violates the bound LKAL schema (ADR 0006).
+	CodeSchemaViolation DiagnosticCode = "K104"
 
 	// CodeOwnershipConflict indicates another Actor owns or reserves an overlapping path (ADR 0002 §1).
 	CodeOwnershipConflict DiagnosticCode = "K201"
@@ -50,6 +54,8 @@ const (
 	CodeDeferredUntilRelease DiagnosticCode = "K603"
 	// CodePruneRequired notes a retired Created leaf remains for prune (ADR 0003 §1–2).
 	CodePruneRequired DiagnosticCode = "K604"
+	// CodeSchemaInactiveVariantPendingPrune notes an inactive-variant leaf that prune will delete (ADR 0006).
+	CodeSchemaInactiveVariantPendingPrune DiagnosticCode = "K605"
 )
 
 // Diagnostic represents a structured diagnostic associated with a path and a code.

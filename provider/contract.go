@@ -116,9 +116,33 @@ type Observer interface {
 	Observe(resID ownership.ResourceID, paths ...model.Path) (*observation.Snapshot, error)
 }
 
+// ApplyBatchOptions carries optional per-batch inputs such as inactive-variant
+// leaf paths tolerated during apply pending a subsequent prune.
+type ApplyBatchOptions struct {
+	ToleratedInactivePaths []model.Path
+}
+
+// Clone returns a defensive copy of o.
+func (o ApplyBatchOptions) Clone() ApplyBatchOptions {
+	if len(o.ToleratedInactivePaths) == 0 {
+		return ApplyBatchOptions{}
+	}
+	out := make([]model.Path, len(o.ToleratedInactivePaths))
+	for i, p := range o.ToleratedInactivePaths {
+		out[i] = p.Clone()
+	}
+	return ApplyBatchOptions{ToleratedInactivePaths: out}
+}
+
 // BatchApplier conditionally applies a batch of environment operations and durably syncs the target resource (ADR 0004 §2–§3).
 type BatchApplier interface {
 	ApplyBatch(resID ownership.ResourceID, batchID string, ops []plan.EnvironmentOp) Receipt
+}
+
+// BatchApplierWithOptions is an optional interface for Providers that accept
+// per-batch ApplyBatchOptions while keeping BatchApplier backward compatible.
+type BatchApplierWithOptions interface {
+	ApplyBatchWithOptions(resID ownership.ResourceID, batchID string, ops []plan.EnvironmentOp, opts ApplyBatchOptions) Receipt
 }
 
 // Stabilizer syncs the target regular file and parent directory and re-verifies observation conditions (ADR 0004 §2–§3).

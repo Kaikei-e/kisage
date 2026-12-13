@@ -1,0 +1,166 @@
+{
+  "schemaVersion": "1",
+  "mode": "Plan",
+  "resource": "res-app",
+  "declarationDigest": "sha256:a7c18ff980c00f77d1470ef31efd7c76f2bca6dddd09450c6a7e2777be6bd913",
+  "schema": {
+    "id": "kisage/test/service",
+    "version": "1.2.0"
+  },
+  "conditionalOnRecovery": false,
+  "recovery": {
+    "status": "NoOp",
+    "requiresStabilize": false,
+    "persisted": false,
+    "persistedCount": 0,
+    "unresolvedCount": 0,
+    "candidates": [],
+    "unresolved": [],
+    "diagnostics": []
+  },
+  "plans": {
+    "apply": {
+      "normalExecution": {
+        "status": "Blocked",
+        "allOrNothingSuppressed": true,
+        "suppressedCount": 1,
+        "environmentOpsCount": 0,
+        "metadataCandidatesCount": 0,
+        "deferredCount": 0,
+        "intentSaved": false,
+        "contractViolation": false,
+        "quarantined": false,
+        "environmentPossiblyModified": false,
+        "storeOutcomeUnknown": false,
+        "appliedEnvCount": 0,
+        "committedMetadataCount": 0,
+        "remainingPendingCount": 0,
+        "diagnostics": [
+          {
+            "code": "K104",
+            "path": "/service/http_port",
+            "reason": "[L504] value out of range",
+            "nextAction": "must be \u003e= 1"
+          }
+        ]
+      },
+      "pathResults": [
+        {
+          "path": "/service/http_port",
+          "membership": "Declared",
+          "stateClass": "DeclaredSet",
+          "selection": "Candidate",
+          "decision": "Suppressed",
+          "action": "Set",
+          "requiredPermissions": "Set+Own",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Present(Leaf(8080))",
+          "desiredValue": "0"
+        },
+        {
+          "path": "/service/mode",
+          "membership": "Declared",
+          "stateClass": "Converged",
+          "selection": "NoOp",
+          "decision": "NoOp",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Present(Leaf(http))",
+          "desiredValue": ".http"
+        }
+      ],
+      "summary": {
+        "execution": "Blocked",
+        "counts": {
+          "recoveredPersisted": 0,
+          "recoveryUnresolved": 0,
+          "environmentApplied": 0,
+          "metadataCommitted": 0,
+          "remainingPending": 0,
+          "environmentPossiblyModified": false,
+          "suppressed": 1,
+          "deferred": 0,
+          "pruneRequired": 0,
+          "conflicts": 0,
+          "observationUnavailable": 0,
+          "policyDenied": 0
+        },
+        "diagnostics": [
+          {
+            "code": "K104",
+            "path": "/service/http_port",
+            "reason": "[L504] value out of range",
+            "nextAction": "must be \u003e= 1"
+          }
+        ]
+      }
+    },
+    "prune": {
+      "normalExecution": {
+        "status": "Planned",
+        "allOrNothingSuppressed": false,
+        "suppressedCount": 0,
+        "environmentOpsCount": 0,
+        "metadataCandidatesCount": 0,
+        "deferredCount": 1,
+        "intentSaved": false,
+        "contractViolation": false,
+        "quarantined": false,
+        "environmentPossiblyModified": false,
+        "storeOutcomeUnknown": false,
+        "appliedEnvCount": 0,
+        "committedMetadataCount": 0,
+        "remainingPendingCount": 0,
+        "diagnostics": []
+      },
+      "pathResults": [
+        {
+          "path": "/service/http_port",
+          "membership": "Declared",
+          "stateClass": "DeclaredSet",
+          "selection": "Deferred",
+          "decision": "Deferred",
+          "action": "Set",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Present(Leaf(8080))",
+          "desiredValue": "0"
+        },
+        {
+          "path": "/service/mode",
+          "membership": "Declared",
+          "stateClass": "Converged",
+          "selection": "NoOp",
+          "decision": "NoOp",
+          "grantedPermissions": "Set+Delete+Own+Resolve",
+          "diagnostics": [],
+          "observed": "Present(Leaf(http))",
+          "desiredValue": ".http"
+        }
+      ],
+      "summary": {
+        "execution": "Planned",
+        "counts": {
+          "recoveredPersisted": 0,
+          "recoveryUnresolved": 0,
+          "environmentApplied": 0,
+          "metadataCommitted": 0,
+          "remainingPending": 0,
+          "environmentPossiblyModified": false,
+          "suppressed": 0,
+          "deferred": 1,
+          "pruneRequired": 0,
+          "conflicts": 0,
+          "observationUnavailable": 0,
+          "policyDenied": 0
+        },
+        "diagnostics": []
+      }
+    }
+  },
+  "summary": {
+    "execution": "Blocked",
+    "convergence": "NotConverged"
+  }
+}

@@ -35,19 +35,20 @@ func (s ExecutionStatus) String() string {
 
 // Result holds the complete output of the 5-stage pure planning function Plan(d, observed, σ, Scope, Actor, Mode) (ADR 0003 §1).
 type Result struct {
-	Mode                  Mode
-	Resource              ownership.ResourceID
-	Actor                 ownership.ActorID
-	Quarantined           bool
-	ConditionalOnRecovery bool
-	Recovery              *RecoveryReport
-	Classified            []ClassifiedPath
-	Selected              []SelectedPath
-	Authorized            []AuthorizedPath
-	Gate                  GateOutcome
-	Execution             ExecutionStatus
-	Convergence           ConvergenceStatus
-	Diagnostics           []model.Diagnostic
+	Mode                   Mode
+	Resource               ownership.ResourceID
+	Actor                  ownership.ActorID
+	Quarantined            bool
+	ConditionalOnRecovery  bool
+	Recovery               *RecoveryReport
+	Classified             []ClassifiedPath
+	Selected               []SelectedPath
+	Authorized             []AuthorizedPath
+	Gate                   GateOutcome
+	Execution              ExecutionStatus
+	Convergence            ConvergenceStatus
+	Diagnostics            []model.Diagnostic
+	ToleratedInactivePaths []model.Path
 }
 
 // ApplyToStore computes a new *ownership.Store reflecting the virtual recovery updates and,
@@ -199,6 +200,14 @@ func planWithRecovery(in Input, mode Mode, recovery *RecoveryReport) (*Result, e
 	}
 	gate := Gate(authorized, in.Actor, recovery.HasUnresolved(), in.Quarantined)
 
+	var tolerated []model.Path
+	if in.Schema != nil && !gate.Blocked && len(gate.Changes) > 0 {
+		tolerated, err = applySchemaGate(in.Schema, mode, in.Snapshot, &gate)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	var diags []model.Diagnostic
 	if in.Quarantined {
 		diags = append(diags, quarantineDiagnostic(in.Resource))
@@ -212,19 +221,20 @@ func planWithRecovery(in Input, mode Mode, recovery *RecoveryReport) (*Result, e
 	conv := EvaluateConvergence(in.Declaration, in.Snapshot, recovery.VirtualStore, in.Resource, in.Actor, in.Quarantined)
 
 	return &Result{
-		Mode:                  mode,
-		Resource:              in.Resource,
-		Actor:                 in.Actor,
-		Quarantined:           in.Quarantined,
-		ConditionalOnRecovery: recovery.HasCandidates(),
-		Recovery:              recovery,
-		Classified:            classified,
-		Selected:              selected,
-		Authorized:            authorized,
-		Gate:                  gate,
-		Execution:             exec,
-		Convergence:           conv,
-		Diagnostics:           diags,
+		Mode:                   mode,
+		Resource:               in.Resource,
+		Actor:                  in.Actor,
+		Quarantined:            in.Quarantined,
+		ConditionalOnRecovery:  recovery.HasCandidates(),
+		Recovery:               recovery,
+		Classified:             classified,
+		Selected:               selected,
+		Authorized:             authorized,
+		Gate:                   gate,
+		Execution:              exec,
+		Convergence:            conv,
+		Diagnostics:            diags,
+		ToleratedInactivePaths: tolerated,
 	}, nil
 }
 

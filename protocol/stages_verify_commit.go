@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"errors"
+
 	"github.com/Kaikei-e/kisage/model"
 	"github.com/Kaikei-e/kisage/provider"
 )
@@ -11,6 +13,11 @@ func evaluateAppliedVerificationAndCommit(in EnvironmentStageInput) (NormalPhase
 		if in.PostApplyObsErr != nil {
 			if d, ok := in.PostApplyObsErr.(model.Diagnostic); ok {
 				diags = append(diags, d)
+			} else {
+				var list model.DiagnosticList
+				if errors.As(in.PostApplyObsErr, &list) && len(list) > 0 {
+					diags = append(diags, list...)
+				}
 			}
 		}
 		return NormalPhaseResult{
@@ -116,6 +123,7 @@ func evaluatePostApplyStabilizeAndCommit(in EnvironmentStageInput) (NormalPhaseR
 			AppliedEnvCount:        len(in.Batch.EnvironmentOps),
 			CommittedMetadataCount: len(in.Batch.MetadataCandidates),
 			Store:                  committedStore,
+			Diagnostics:            sortAndCloneDiags(in.Receipt.Diagnostics),
 			BeforeApplySnapshot:    in.BeforeSnapshot,
 			VerifiedSnapshot:       in.PostApplySnapshot,
 			DurableSnapshot:        in.Stabilize.DurableSnapshot,

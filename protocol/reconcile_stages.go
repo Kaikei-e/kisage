@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/Kaikei-e/kisage/model"
@@ -45,7 +46,11 @@ func executeNormalStagesInLock(
 	if !hasIntent {
 		return runMetadataOnlyPath(req, initialSnap, recoveredStore, batch)
 	}
-	return runEnvironmentBatchPath(req, initialSnap, recoveredStore, quarantineTbl, batch, intent)
+	var tolerated []model.Path
+	if req.Mode == plan.ModeApply {
+		tolerated = planRes.ToleratedInactivePaths
+	}
+	return runEnvironmentBatchPath(req, initialSnap, recoveredStore, quarantineTbl, batch, intent, tolerated)
 }
 
 func runMetadataOnlyPath(
@@ -97,6 +102,7 @@ func runEnvironmentBatchPath(
 	quarantineTbl *QuarantineTable,
 	batch ExecutionBatch,
 	intent *DurableIntent,
+	tolerated []model.Path,
 ) (NormalPhaseResult, error) {
 	// Stage 3: Save DurableIntent only (ADR 0004 §2 Step 3, Counterexample #58).
 	intentStore, err := ApplyDurableIntentToStore(recoveredStore, req.Resource, req.Actor, intent)
@@ -122,7 +128,12 @@ func runEnvironmentBatchPath(
 	allBatchPaths := collectBatchPaths(batch)
 	latestBeforeApply, obsErr := req.Provider.Observe(req.Resource, allBatchPaths...)
 	if obsErr != nil || latestBeforeApply == nil {
-		in.PreApplyCheckDiags = []model.Diagnostic{{Code: model.CodeObservationUnavailable, Reason: "pre-apply observation failed", Cause: obsErr}}
+		var list model.DiagnosticList
+		if obsErr != nil && errors.As(obsErr, &list) && len(list) > 0 {
+			in.PreApplyCheckDiags = slices.Clone([]model.Diagnostic(list))
+		} else {
+			in.PreApplyCheckDiags = []model.Diagnostic{{Code: model.CodeObservationUnavailable, Reason: "pre-apply observation failed", Cause: obsErr}}
+		}
 	} else {
 		in.BeforeSnapshot = latestBeforeApply
 		in.PreApplyCheckDiags = VerifyEnvironmentOpsInLock(in.BeforeSnapshot, intentStore, req.Resource, req.Actor, req.Scope, batch.BatchID, batch.EnvironmentOps)
@@ -137,7 +148,16 @@ func runEnvironmentBatchPath(
 		return EvaluateEnvironmentBatchStage(in)
 	}
 
-	in.Receipt = req.Provider.ApplyBatch(req.Resource, batch.BatchID, batch.EnvironmentOps)
+	if len(tolerated) > 0 {
+		if bwo, ok := req.Provider.(provider.BatchApplierWithOptions); ok {
+			opts := provider.ApplyBatchOptions{ToleratedInactivePaths: tolerated}.Clone()
+			in.Receipt = bwo.ApplyBatchWithOptions(req.Resource, batch.BatchID, batch.EnvironmentOps, opts)
+		} else {
+			in.Receipt = req.Provider.ApplyBatch(req.Resource, batch.BatchID, batch.EnvironmentOps)
+		}
+	} else {
+		in.Receipt = req.Provider.ApplyBatch(req.Resource, batch.BatchID, batch.EnvironmentOps)
+	}
 	if in.Receipt.Outcome == provider.ReceiptNotApplied {
 		rolledBack, rbErr := RollbackDurableIntentInStore(intentStore, req.Resource, req.Actor, intent)
 		if rbErr != nil {

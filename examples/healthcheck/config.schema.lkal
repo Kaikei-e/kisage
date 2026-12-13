@@ -1,0 +1,39 @@
+@lkal "0.1"
+
+lkal-schema = "0.3"
+id = "kisage/examples/healthcheck/config"
+version = "0.1.0"
+doc = "Runtime configuration schema for the kisage healthcheck example."
+
+def "endpoint" {
+  doc = "HTTP endpoint check. Both url and status are optional here so empty records left by kisage prune stay valid; parseConfig enforces that non-empty endpoints set both."
+  type = .record
+  field "url" {
+    type = .string
+    pattern = "(?i:https?)://[^/?#\\s]+(?:[/?#].*)?"
+  }
+  field "status" {
+    type = .int
+    min = 100
+    max = 599
+  }
+}
+
+root {
+  field "local" {
+    type = .record
+    required = true
+    field "timeout_ms" {
+      type = .int
+      required = true
+      min = 1
+      max = 60000
+    }
+  }
+  field "checks" {
+    type = .map
+    required = true
+    min-entries = 1
+    value { use = &def/endpoint }
+  }
+}

@@ -28,11 +28,7 @@ type Declaration struct {
 func ParseDeclaration(name string, src []byte) (*Declaration, error) {
 	f, err := lkal.Parse(name, src)
 	if err != nil {
-		return nil, model.Diagnostic{
-			Code:   model.CodeInvalidInput,
-			Reason: err.Error(),
-			Cause:  err,
-		}
+		return nil, model.DiagnosticsFromLKAL(model.CodeInvalidInput, err, "")
 	}
 	return ProjectFile(f)
 }

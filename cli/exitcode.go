@@ -24,6 +24,15 @@ func IsUsageError(err error) bool {
 	if err == nil {
 		return false
 	}
+	var list model.DiagnosticList
+	if errors.As(err, &list) && len(list) > 0 {
+		for _, d := range list {
+			if d.Code != model.CodeInvalidInput && d.Code != model.CodeEmptyRecordNotSupported {
+				return false
+			}
+		}
+		return true
+	}
 	var diag model.Diagnostic
 	if errors.As(err, &diag) {
 		return diag.Code == model.CodeInvalidInput || diag.Code == model.CodeEmptyRecordNotSupported

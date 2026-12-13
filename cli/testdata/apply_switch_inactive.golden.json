@@ -1,0 +1,129 @@
+{
+  "schemaVersion": "1",
+  "mode": "Apply",
+  "resource": "res-app",
+  "declarationDigest": "sha256:b1060ec8a7094c56bdddac7080a84a6719be86d2d5248ae0610de43d221a2eff",
+  "schema": {
+    "id": "kisage/test/service",
+    "version": "1.2.0"
+  },
+  "recovery": {
+    "status": "NoOp",
+    "requiresStabilize": false,
+    "persisted": false,
+    "persistedCount": 0,
+    "unresolvedCount": 0,
+    "candidates": [],
+    "unresolved": [],
+    "diagnostics": []
+  },
+  "normalExecution": {
+    "status": "Completed",
+    "allOrNothingSuppressed": false,
+    "suppressedCount": 0,
+    "environmentOpsCount": 2,
+    "metadataCandidatesCount": 0,
+    "deferredCount": 1,
+    "intentSaved": true,
+    "receiptOutcome": "Applied",
+    "stabilizeOutcome": "DurableSnapshot",
+    "commitStatus": "Succeeded",
+    "contractViolation": false,
+    "quarantined": false,
+    "environmentPossiblyModified": false,
+    "storeOutcomeUnknown": false,
+    "appliedEnvCount": 2,
+    "committedMetadataCount": 0,
+    "remainingPendingCount": 0,
+    "inactiveVariantFields": [
+      "/service/http_port"
+    ],
+    "diagnostics": [
+      {
+        "code": "K605",
+        "path": "/service/http_port",
+        "reason": "inactive-variant leaf /service/http_port is tolerated during apply pending prune",
+        "nextAction": "prune"
+      }
+    ]
+  },
+  "pathResults": [
+    {
+      "path": "/service/grpc_addr",
+      "membership": "Declared",
+      "stateClass": "DeclaredSet",
+      "selection": "Candidate",
+      "decision": "Authorized",
+      "action": "Set",
+      "requiredPermissions": "Set+Own",
+      "grantedPermissions": "Set+Delete+Own+Resolve",
+      "diagnostics": [],
+      "observed": "Absent",
+      "desiredValue": "\"127.0.0.1:9000\""
+    },
+    {
+      "path": "/service/http_port",
+      "membership": "RetiredCreated",
+      "stateClass": "RetiredCreatedPrunable",
+      "selection": "Deferred",
+      "decision": "Deferred",
+      "action": "Delete",
+      "grantedPermissions": "Set+Delete+Own+Resolve",
+      "primaryCode": "K604",
+      "diagnostics": [
+        {
+          "code": "K604",
+          "path": "/service/http_port",
+          "reason": "retired Origin=Created leaf /service/http_port remains in environment and requires prune for deletion",
+          "nextAction": "prune"
+        }
+      ],
+      "observed": "Present(Leaf(8080))"
+    },
+    {
+      "path": "/service/mode",
+      "membership": "Declared",
+      "stateClass": "DeclaredSet",
+      "selection": "Candidate",
+      "decision": "Authorized",
+      "action": "Set",
+      "requiredPermissions": "Set+Own",
+      "grantedPermissions": "Set+Delete+Own+Resolve",
+      "diagnostics": [],
+      "observed": "Present(Leaf(http))",
+      "desiredValue": ".grpc"
+    }
+  ],
+  "summary": {
+    "execution": "Completed",
+    "convergence": "NotConverged",
+    "counts": {
+      "recoveredPersisted": 0,
+      "recoveryUnresolved": 0,
+      "environmentApplied": 2,
+      "metadataCommitted": 0,
+      "remainingPending": 0,
+      "environmentPossiblyModified": false,
+      "suppressed": 0,
+      "deferred": 1,
+      "pruneRequired": 1,
+      "conflicts": 0,
+      "observationUnavailable": 0,
+      "policyDenied": 0
+    },
+    "diagnostics": [
+      {
+        "code": "K604",
+        "path": "/service/http_port",
+        "reason": "retired Origin=Created leaf /service/http_port remains in environment and requires prune for deletion",
+        "nextAction": "prune"
+      },
+      {
+        "code": "K605",
+        "path": "/service/http_port",
+        "reason": "inactive-variant leaf /service/http_port is tolerated during apply pending prune",
+        "nextAction": "prune"
+      }
+    ]
+  }
+}
