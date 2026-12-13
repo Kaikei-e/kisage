@@ -10,7 +10,7 @@ import (
 	"github.com/Kaikei-e/kisage/mcp"
 )
 
-var version = "0.1.2"
+var version = "0.2.0"
 
 func main() {
 	configPath := os.Getenv("KISAGE_HOST_CONFIG")

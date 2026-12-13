@@ -419,7 +419,7 @@ func TestModernMethodsToolsListToolsCallAndRejectedLegacyMethods(t *testing.T) {
 	)
 
 	modernMeta := `{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
-	wantServerInfo := map[string]any{"name": "kisage", "version": "0.1.2"}
+	wantServerInfo := map[string]any{"name": "kisage", "version": "0.2.0"}
 
 	_, legacyListRaw := sendRPC(t, srv, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	legacyTools := legacyListRaw["result"].(map[string]any)["tools"]
