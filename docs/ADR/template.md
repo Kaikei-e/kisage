@@ -1,12 +1,12 @@
 ---
-title: <決定内容を一文で>
-status: proposed
-date: YYYY-MM-DD
-# depends-on: ["NNNN"]   # この決定が前提とするADR。なければキーごと省略する
+title: {{ printf "%q" .Title }}
+status: {{ .Status }}
+date: {{ .Date }}
+{{ if .EdgeBlock }}{{ .EdgeBlock }}{{ else }}# depends-on: ["NNNN"]   # この決定が前提とするADR。なければキーごと省略する
 # supersedes: ["NNNN"]   # この決定が置き換えるADR。なければキーごと省略する
----
+{{ end }}---
 
-# NNNN: <決定内容を一文で>
+# {{ .ID }}: {{ .Title }}
 
 ## コンテキスト
 
